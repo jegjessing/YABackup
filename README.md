@@ -1,0 +1,112 @@
+# YABackup
+
+A desktop GUI for [restic](https://restic.net), written in Python with PySide6.
+
+restic does the backup work: encryption (AES-256 + Poly1305), compression
+(zstd), deduplication and storage backends. YABackup handles setup,
+scheduling, browsing and restore. Disaster recovery (bare-metal restore,
+boot media) is out of scope.
+
+## Features
+
+- **Repositories:** local folder or disk, SFTP, REST server, S3 and S3
+  compatible (MinIO, Wasabi, ...), Backblaze B2, Azure, Google Cloud Storage,
+  and anything rclone supports. You can create a new repository or connect to
+  an existing one, and test the connection before saving.
+- **Secrets:** the repository password and cloud keys go in the system keyring
+  (Secret Service / KWallet), never in the config file.
+- **Options:** compression level (auto, max, off) and upload and download
+  speed limits for each repository.
+- **Backup jobs:** sources, exclude patterns, skipping cache folders,
+  "skip folders containing" marker files, a maximum file size, staying on
+  one file system, and tags.
+- **Live progress:** files, bytes, speed, time remaining and the current file,
+  with a Cancel button.
+- **Retention:** keep last / hourly / daily / weekly / monthly / yearly / within,
+  applied per job (it never touches another job's snapshots), with optional
+  prune and a dry-run preview of what would be removed.
+- **Scheduling:** systemd user timers, so backups run even when the GUI is
+  closed. Missed runs catch up, and you can add a random delay.
+- **Snapshots:** list and filter by job, browse files lazily, compare two
+  snapshots, and delete snapshots.
+- **Restore:** single files, folders or a whole snapshot, to the original
+  place or another folder. You choose how existing files are handled, and
+  can verify the result or do a dry run.
+- **Maintenance:** integrity check, partial data verification, statistics
+  (including the compression ratio), prune and unlock.
+- **History:** every run, manual or scheduled, with its full summary.
+- **Notifications:** a tray icon with "Run backup now" for each job, and
+  desktop notifications when a backup finishes.
+
+## Guides
+
+The app has a **Guides** page with step-by-step help for every level. It
+covers getting started, backup basics, choosing storage, restoring,
+exclusions, retention, scheduling, security and troubleshooting. There are
+also setup guides for Synology SFTP, SSH keys, an append-only Synology REST
+server, cloud storage and rclone. The `?` buttons on each page and dialog
+open the matching guide, and error messages link to troubleshooting.
+
+The guides are Markdown files in `src/yabackup/guides/`. Each one starts with
+a `# Title` line and a metadata comment:
+
+```
+<!-- level: Beginner; order: 1; keywords: start, first -->
+```
+
+Guides link to each other with `[text](guide:slug)` links. The tests check
+that every link and every guide name used in the code exists.
+
+## Requirements
+
+- Python 3.11+
+- restic 0.17 or newer. On startup YABackup checks for it. If restic is
+  missing or too old, YABackup offers to download the official release from
+  GitHub, check it against the release's SHA256SUMS file and install it to
+  `~/.local/bin/restic`. Note that Ubuntu 24.04's `apt install restic` gives
+  0.16, which is too old. You can also point to your own binary in *Settings*.
+- A keyring service (provided by KDE and GNOME).
+
+## Run from source
+
+```bash
+python3 -m venv .venv
+.venv/bin/pip install -e '.[dev]'
+.venv/bin/yabackup                 # GUI
+.venv/bin/yabackup list-jobs
+.venv/bin/yabackup run-job <id>    # headless; this is what the timers call
+```
+
+To add YABackup to your application menu, copy `packaging/yabackup.desktop`
+to `~/.local/share/applications/` and make sure `yabackup` is on your `PATH`.
+
+## Tests
+
+```bash
+.venv/bin/python -m pytest
+```
+
+The integration and GUI tests use a real restic binary. They are skipped if
+restic is not found. To point them at a specific binary, set
+`YABACKUP_TEST_RESTIC=/path/to/restic`. The tests never touch your real
+config, keyring or systemd units.
+
+## Where things live
+
+| What | Where |
+| --- | --- |
+| Config (repos, jobs, settings) | `~/.config/yabackup/config.json` |
+| Run history | `~/.local/share/yabackup/history.jsonl` |
+| Scheduled timers | `~/.config/systemd/user/yabackup-<job id>.{service,timer}` |
+| Passwords and keys | system keyring, service `yabackup` |
+
+## Layout
+
+```
+src/yabackup/
+  restic/      engine: backends, command builder, JSON parser, process runner, client
+  jobs.py      one backup run: backup, then retention, then check, then history
+  scheduler.py systemd user timers
+  config.py, history.py, secrets.py, models.py
+  ui/          PySide6 pages, dialogs, background tasks
+```

@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=YABackup
+Comment=Encrypted, deduplicated backups (restic)
+Exec=yabackup
+Icon=drive-harddisk
+Categories=Utility;Archiving;
+Terminal=false
