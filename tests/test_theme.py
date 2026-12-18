@@ -207,3 +207,25 @@ def test_sidebar_shows_versions_and_status_line(qtbot, state):
     state.save_job(BackupJob("Docs", repo.id, schedule=Schedule(enabled=True)))
     assert "1 job scheduled" in window.status_line.text()
     assert "no backup yet" in window.status_line.text()
+
+
+def test_snapshot_tree_keeps_deep_names_readable(qtbot, state):
+    from yabackup.ui.snapshots_page import SnapshotsPage
+
+    page = SnapshotsPage(state)
+    qtbot.addWidget(page)
+    page.resize(700, 500)
+    page.show()
+    parent = page.tree.invisibleRootItem()
+    path = ""
+    for depth in range(12):
+        name = f"a-rather-long-folder-name-{depth}"
+        path += "/" + name
+        parent = page._add_node(parent, name, path, True)
+        parent.setExpanded(True)
+    page._fit_name_column()
+    tree = page.tree
+    text_width = tree.fontMetrics().horizontalAdvance(parent.text(0))
+    assert tree.columnWidth(0) >= 12 * tree.indentation() + text_width  # not cut off
+    assert tree.columnWidth(0) > tree.viewport().width()  # scrolls sideways instead
+    assert parent.toolTip(0) == path
