@@ -2,6 +2,7 @@ import bz2
 import hashlib
 import json
 import stat
+import sys
 
 import pytest
 
@@ -21,10 +22,16 @@ def no_restic(monkeypatch, tmp_path):
     empty.mkdir()
     monkeypatch.setenv("PATH", str(empty))
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "localappdata"))
     return empty
 
 
 def fake_restic(directory, version_line):
+    if sys.platform == "win32":
+        # A batch file; found on PATH through PATHEXT and runnable directly.
+        script = directory / "restic.cmd"
+        script.write_text(f"@echo {version_line}\r\n")
+        return script
     script = directory / "restic"
     script.write_text(f"#!/bin/sh\necho '{version_line}'\n")
     script.chmod(script.stat().st_mode | stat.S_IEXEC)
@@ -56,6 +63,13 @@ def test_new_enough_restic_is_ok(no_restic, tmp_path):
     assert status.path == str(configured)
 
 
+@pytest.fixture
+def linux_amd64(as_platform, monkeypatch):
+    """The .bz2 download path, whatever OS the tests run on."""
+    as_platform("linux")
+    monkeypatch.setattr(installer.platform, "machine", lambda: "x86_64")
+
+
 def _fake_release(archive: bytes, checksum: str | None = None, host="https://github.com/"):
     name = "restic_9.9.9_" + installer.release_asset_suffix()
     files = {
@@ -74,22 +88,23 @@ def _fake_release(archive: bytes, checksum: str | None = None, host="https://git
     return files.__getitem__
 
 
-def test_download_verifies_and_installs(tmp_path):
+def test_download_verifies_and_installs(tmp_path, linux_amd64):
     archive = bz2.compress(b"#!/bin/sh\necho 'restic 9.9.9'\n")
     target = download_restic(tmp_path / "bin", fetch=_fake_release(archive))
     assert target == tmp_path / "bin" / "restic"
     assert target.read_bytes().startswith(b"#!/bin/sh")
-    assert target.stat().st_mode & stat.S_IXUSR
+    if sys.platform != "win32":  # no execute bit on Windows
+        assert target.stat().st_mode & stat.S_IXUSR
 
 
-def test_download_rejects_checksum_mismatch(tmp_path):
+def test_download_rejects_checksum_mismatch(tmp_path, linux_amd64):
     archive = bz2.compress(b"binary")
     with pytest.raises(InstallError, match="Checksum mismatch"):
         download_restic(tmp_path, fetch=_fake_release(archive, checksum="0" * 64))
     assert not (tmp_path / "restic").exists()
 
 
-def test_download_rejects_foreign_host(tmp_path):
+def test_download_rejects_foreign_host(tmp_path, linux_amd64):
     archive = bz2.compress(b"binary")
     with pytest.raises(InstallError, match="Unexpected download location"):
         download_restic(tmp_path, fetch=_fake_release(archive, host="https://evil.example/"))

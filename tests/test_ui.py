@@ -7,6 +7,7 @@ from yabackup.config import ConfigStore
 from yabackup.history import HistoryStore, RunStatus
 from yabackup.models import BackupJob, Frequency, Repository
 from yabackup.restic.backends import BackendKind
+from yabackup.restic.snapshot_paths import to_snapshot
 from yabackup.scheduler import SystemdScheduler
 from yabackup.secrets import PASSWORD_FIELD
 from yabackup.ui.job_dialog import JobDialog
@@ -139,12 +140,13 @@ def test_full_backup_and_browse_through_gui(qtbot, state, restic_binary, tmp_pat
     qtbot.waitUntil(
         lambda: root.childCount() > 0 and root.child(0).text(0) != "Loading…", timeout=30000
     )
-    assert root.child(0).text(0) == source_tree.parts[1]
+    top = to_snapshot(str(source_tree)).split("/")[1]  # the drive letter on Windows
+    assert root.child(0).text(0) == top
 
     # Ticking a folder means the whole folder; nested ticks are implied.
     folder = root.child(0)
     folder.setCheckState(0, Qt.CheckState.Checked)
-    assert page.checked_paths() == ["/" + source_tree.parts[1]]
+    assert page.checked_paths() == ["/" + top]
 
     root.setCheckState(0, Qt.CheckState.Checked)
     assert folder.checkState(0) == Qt.CheckState.Checked

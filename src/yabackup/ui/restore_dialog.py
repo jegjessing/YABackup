@@ -18,7 +18,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from yabackup.restic.client import RestoreRequest
+from yabackup.restic.client import ORIGINAL_LOCATION, RestoreRequest
 from yabackup.restic.parser import Snapshot
 from yabackup.ui.guides import help_button
 from yabackup.ui.widgets import PathEdit, hint
@@ -90,7 +90,7 @@ class RestoreDialog(QDialog):
         layout.addWidget(buttons)
 
     def request(self) -> RestoreRequest:
-        target = "/" if self.to_original.isChecked() else self.target.text()
+        target = ORIGINAL_LOCATION if self.to_original.isChecked() else self.target.text()
         return RestoreRequest(
             snapshot_id=self.snapshot.id,
             target=target,

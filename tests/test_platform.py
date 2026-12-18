@@ -1,11 +1,13 @@
 """Per-OS behaviour: paths, finding restic, cancel, notifications, run-job."""
 
 import io
+import os
 import signal
 import sys
 import zipfile
 from datetime import datetime, timedelta
 from pathlib import Path
+from typing import ClassVar
 
 import pytest
 
@@ -15,6 +17,7 @@ from yabackup.history import HistoryStore, RunRecord, RunStatus
 from yabackup.models import BackupJob, Frequency, Schedule
 from yabackup.restic import installer, process
 from yabackup.restic.commands import Invocation
+from yabackup.restic.parser import Verbose
 
 
 @pytest.fixture
@@ -70,29 +73,37 @@ def _executable(path: Path) -> Path:
     return path
 
 
+def _norm(paths) -> list[str]:
+    """shutil.which on Windows returns the PATHEXT spelling (restic.EXE)."""
+    return [os.path.normcase(str(p)) for p in paths]
+
+
 def test_find_restic_order(monkeypatch, tmp_path, no_overrides):
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "local"))
+    name = process.restic_executable_name()  # restic.exe on Windows
     bundle = tmp_path / "bundle"
-    on_path = _executable(tmp_path / "path" / "restic")
-    installed = _executable(no_overrides / ".local" / "bin" / "restic")
-    configured = _executable(tmp_path / "configured" / "restic")
+    on_path = _executable(tmp_path / "path" / name)
+    installed = _executable(process.default_install_dir() / name)
+    configured = _executable(tmp_path / "configured" / name)
     monkeypatch.setenv("PATH", str(on_path.parent))
 
-    assert process.restic_candidates(str(configured)) == [
-        str(configured), str(on_path), str(installed)
-    ]
+    assert _norm(process.restic_candidates(str(configured))) == _norm(
+        [configured, on_path, installed]
+    )
     # Frozen with a bundled copy: it comes right after the configured path.
-    bundled = _executable(bundle / "restic" / "restic")
+    bundled = _executable(bundle / "restic" / name)
     monkeypatch.setattr(sys, "frozen", True, raising=False)
     monkeypatch.setattr(sys, "_MEIPASS", str(bundle), raising=False)
     assert system.bundled_restic() == bundled
-    assert process.restic_candidates()[:2] == [str(bundled), str(on_path)]
+    assert _norm(process.restic_candidates()[:2]) == _norm([bundled, on_path])
     assert process.find_restic() == str(bundled)
     assert process.find_restic(str(configured)) == str(configured)
 
 
 def test_find_restic_falls_back_to_install_dir(monkeypatch, tmp_path, no_overrides):
     monkeypatch.setenv("PATH", str(tmp_path / "empty"))
-    installed = _executable(no_overrides / ".local" / "bin" / "restic")
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "local"))
+    installed = _executable(process.default_install_dir() / process.restic_executable_name())
     assert process.find_restic() == str(installed)
 
 
@@ -162,7 +173,7 @@ def test_zip_without_exe_is_rejected():
 
 
 class FakePopen:
-    instances: list = []
+    instances: ClassVar[list] = []
 
     def __init__(self, argv, **kwargs):
         self.kwargs = kwargs
@@ -319,3 +330,125 @@ def test_random_delay_sleeps(monkeypatch, local_repository, backup_job, restic_b
     monkeypatch.setattr(cli.random, "uniform", lambda a, b: b)
     assert cli.main(["run-job", backup_job.id, "--random-delay", "3"]) == 0
     assert slept == [180]
+
+
+# -- Windows snapshot paths ---------------------------------------------------------
+
+
+def test_snapshot_paths_windows(as_platform):
+    from yabackup.restic.snapshot_paths import drive_of, to_native, to_snapshot
+
+    as_platform("windows")
+    assert to_snapshot(r"C:\Users\me\a.txt") == "/C/Users/me/a.txt"
+    assert to_snapshot("C:\\") == "/C"
+    assert to_snapshot("D:/data") == "/D/data"
+    assert to_snapshot("/C/Users") == "/C/Users"  # already a snapshot path
+    assert to_snapshot("/") == "/"
+    assert to_native("/C/Users/me/a.txt") == r"C:\Users\me\a.txt"
+    assert to_native("/C") == "C:\\"
+    assert to_native("/C/Users/me/docs/") == "C:\\Users\\me\\docs\\"  # folder
+    assert to_native("/") == "/"
+    assert drive_of("/C/Users") == "C" and drive_of("/") == ""
+
+
+def test_snapshot_paths_unchanged_on_posix(as_platform):
+    from yabackup.restic.snapshot_paths import to_native, to_snapshot
+
+    for name in ("linux", "macos"):
+        as_platform(name)
+        assert to_snapshot("/home/me/a.txt") == "/home/me/a.txt"
+        assert to_native("/home/me/a.txt") == "/home/me/a.txt"
+
+
+class RecordingClient:
+    """A ResticClient whose restic runs are recorded, not executed."""
+
+    def __new__(cls, ls_output=""):
+        from yabackup.models import Repository
+        from yabackup.restic.client import ResticClient
+        from yabackup.restic.process import Result
+        from yabackup.secrets import MemorySecretStore
+
+        client = ResticClient("restic.exe", Repository("r"), MemorySecretStore())
+        client.calls = []
+
+        def run(args, streaming=False, on_event=None, cancel=None, check=True):
+            client.calls.append(args)
+            if on_event:
+                on_event(Verbose("new", "/C/Users/me/a.txt"))
+            return Result(0, ls_output if args[0] == "ls" else "", "")
+
+        client.run = run
+        return client
+
+
+def test_windows_paths_in_ls_restore_and_backup(as_platform):
+    from yabackup.restic.client import RestoreRequest
+
+    as_platform("windows")
+    client = RecordingClient()
+    client.list_directory("abc", r"C:\Users\me")
+    assert client.calls[-1] == ["ls", "abc", "/C/Users/me"]
+
+    client.restore(RestoreRequest("abc", r"D:\restore", [r"C:\Users\me\docs"]))
+    assert client.calls[-1][:4] == ["restore", "abc", "--target", r"D:\restore"]
+    assert client.calls[-1][-2:] == ["--include", "/C/Users/me/docs"]
+
+    events = []
+    client.backup(BackupJob("j", "r", sources=[r"C:\Users\me"]), on_event=events.append)
+    assert events[0].item == r"C:\Users\me\a.txt"
+
+
+def test_windows_restore_to_original_location_per_drive(as_platform):
+    from yabackup.restic.client import ORIGINAL_LOCATION, RestoreRequest
+
+    as_platform("windows")
+    client = RecordingClient()
+    client.restore(RestoreRequest("abc", ORIGINAL_LOCATION,
+                                  ["/C/Users/me/docs", "/D/data", "/C/Users/me/x.txt"]))
+    restores = [c for c in client.calls if c[0] == "restore"]
+    assert restores[0][:4] == ["restore", "abc:/C", "--target", "C:\\"]
+    assert restores[0].count("--include") == 2 and "/Users/me/docs" in restores[0]
+    assert restores[1][:4] == ["restore", "abc:/D", "--target", "D:\\"]
+    assert restores[1][-2:] == ["--include", "/data"]
+
+
+def test_windows_restore_whole_snapshot_to_original_location(as_platform):
+    from yabackup.restic.client import ORIGINAL_LOCATION, RestoreRequest
+
+    as_platform("windows")
+    ls = ('{"struct_type":"node","name":"C","path":"/C","type":"dir"}\n'
+          '{"struct_type":"node","name":"E","path":"/E","type":"dir"}\n')
+    client = RecordingClient(ls)
+    client.restore(RestoreRequest("abc", ORIGINAL_LOCATION, []))
+    restores = [c for c in client.calls if c[0] == "restore"]
+    assert [r[1] for r in restores] == ["abc:/C", "abc:/E"]
+    assert all("--include" not in r for r in restores)
+
+
+def test_posix_restore_to_original_location_is_unchanged(as_platform):
+    from yabackup.restic.client import ORIGINAL_LOCATION, RestoreRequest
+
+    as_platform("linux")
+    client = RecordingClient()
+    client.restore(RestoreRequest("abc", ORIGINAL_LOCATION, ["/home/me/docs"]))
+    assert client.calls == [["restore", "abc", "--target", "/", "--overwrite", "if-changed",
+                             "--include", "/home/me/docs"]]
+
+
+def test_windows_cli_without_parent_console_logs_to_file(as_platform, monkeypatch):
+    import ctypes
+    import types
+
+    as_platform("windows")
+    attached = []
+    kernel32 = types.SimpleNamespace(AttachConsole=lambda pid: attached.append(pid) or 0)
+    monkeypatch.setattr(ctypes, "windll", types.SimpleNamespace(kernel32=kernel32),
+                        raising=False)
+    monkeypatch.setattr(sys, "stdout", None)
+    monkeypatch.setattr(sys, "stderr", None)
+    assert cli.main(["run-job", "missing"]) == 2
+    assert attached == [-1]  # ATTACH_PARENT_PROCESS
+    log = paths.data_dir() / "logs" / "run-job.log"
+    assert "Unknown job" in log.read_text(encoding="utf-8")
+    sys.stdout.close()

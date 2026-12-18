@@ -10,6 +10,7 @@ system's own settings is reflected in YABackup.
 
 from __future__ import annotations
 
+import contextlib
 import plistlib
 import subprocess
 from pathlib import Path
@@ -111,10 +112,8 @@ def _set_registry_value(value: str | None) -> None:
     winreg = _winreg()
     with winreg.CreateKey(winreg.HKEY_CURRENT_USER, RUN_KEY) as key:
         if value is None:
-            try:
+            with contextlib.suppress(FileNotFoundError):
                 winreg.DeleteValue(key, RUN_VALUE)
-            except FileNotFoundError:
-                pass
         else:
             winreg.SetValueEx(key, RUN_VALUE, 0, winreg.REG_SZ, value)
 
