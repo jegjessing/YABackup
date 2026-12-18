@@ -424,9 +424,18 @@ class SnapshotsPage(QWidget):
         title = "Dry run" if request.dry_run else "Restoring"
         card = ProgressCard(f"{title} {selected[0].short_id} → {request.target}", task)
         task.signals.succeeded.connect(lambda _r: card.finish("✔ Restore finished"))
+        if not request.dry_run:
+            task.signals.succeeded.connect(lambda _r: self._restore_tested())
         task.signals.failed.connect(lambda msg: self._restore_failed(card, msg))
         card.closed.connect(card.deleteLater)
         self.activity.addWidget(card)
+
+    def _restore_tested(self) -> None:
+        """Remember that a restore has worked once (ticks the Overview's last setup step)."""
+        settings = self.state.config.settings
+        if not settings.restore_tested:
+            settings.restore_tested = True
+            self.state.save()
 
     def _restore_failed(self, card: ProgressCard, message: str) -> None:
         cancelled = message.strip() == "Cancelled."

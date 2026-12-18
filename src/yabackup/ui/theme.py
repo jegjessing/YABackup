@@ -61,6 +61,29 @@ class Tokens:
     danger_fill: str  # fill of destructive buttons
     danger_soft: str  # banner background
     focus: str
+    # Tinted stat cards: a soft background, a slightly stronger border and an
+    # accent for the small icon and label. See TINTS.
+    green_bg: str
+    green_border: str
+    green_text: str
+    amber_bg: str
+    amber_border: str
+    amber_text: str
+    red_bg: str
+    red_border: str
+    red_text: str
+    blue_bg: str
+    blue_border: str
+    blue_text: str
+    violet_bg: str
+    violet_border: str
+    violet_text: str
+    teal_bg: str
+    teal_border: str
+    teal_text: str
+    slate_bg: str
+    slate_border: str
+    slate_text: str
 
 
 LIGHT_TOKENS = Tokens(
@@ -89,6 +112,27 @@ LIGHT_TOKENS = Tokens(
     danger_fill="#c0322b",
     danger_soft="#fdeceb",
     focus="#2c62d6",
+    green_bg="#ebf7f0",
+    green_border="#b3dec5",
+    green_text="#156b38",
+    amber_bg="#fdf4e3",
+    amber_border="#efd096",
+    amber_text="#86500a",
+    red_bg="#fdeeed",
+    red_border="#f2c1bd",
+    red_text="#b02c25",
+    blue_bg="#ecf2fd",
+    blue_border="#bcd0f5",
+    blue_text="#2153c0",
+    violet_bg="#f3effd",
+    violet_border="#d4c6f3",
+    violet_text="#6338bd",
+    teal_bg="#e8f6f6",
+    teal_border="#acdbdb",
+    teal_text="#0d6767",
+    slate_bg="#f1f3f7",
+    slate_border="#d3d9e3",
+    slate_text="#4f5c71",
 )
 
 DARK_TOKENS = Tokens(
@@ -117,7 +161,33 @@ DARK_TOKENS = Tokens(
     danger_fill="#b9342d",
     danger_soft="#3a2224",
     focus="#5b8cf0",
+    green_bg="#152a1f",
+    green_border="#2b5c40",
+    green_text="#62d69d",
+    amber_bg="#2d2414",
+    amber_border="#6b5224",
+    amber_text="#ebb65e",
+    red_bg="#311c1d",
+    red_border="#6e3535",
+    red_text="#f68c84",
+    blue_bg="#172438",
+    blue_border="#30507f",
+    blue_text="#8fb5ff",
+    violet_bg="#221c37",
+    violet_border="#4d3f7d",
+    violet_text="#bba5ff",
+    teal_bg="#122a2b",
+    teal_border="#2a5e60",
+    teal_text="#62d2d1",
+    slate_bg="#1f232a",
+    slate_border="#3b414b",
+    slate_text="#a9b2bf",
 )
+
+
+TINTS = ("green", "amber", "red", "blue", "violet", "teal", "slate")
+"""Card tints. Meaning stays fixed: green good, amber attention, red problem;
+blue, violet and teal neutral information; slate "nothing to say yet"."""
 
 
 def tokens_for(name: str) -> Tokens:
@@ -176,6 +246,16 @@ QToolButton#CollapseButton:focus {{ border: 1px solid {t.focus}; }}
 /* -- page chrome --------------------------------------------------------- */
 QLabel[role="title"] {{ font-size: 24px; font-weight: 700; }}
 QLabel[role="cardtitle"] {{ font-size: 15px; font-weight: 600; }}
+QLabel[role="statvalue"] {{ font-size: 26px; font-weight: 700; color: {t.text}; }}
+QLabel[role="tintlabel"] {{ font-weight: 600; }}
+QFrame#Card QLabel[role="stepnumber"] {{
+    color: {t.accent_text}; background: {t.blue_bg}; border: 1px solid {t.blue_border};
+    border-radius: 11px; font-weight: 700; font-size: 12px;
+}}
+QFrame#Separator {{ background: {t.border}; border: none; }}
+QToolButton#StepButton {{ background: transparent; border: 1px solid transparent; padding: 6px; }}
+QToolButton#StepButton:hover {{ background: {t.surface_alt}; border-color: {t.border}; }}
+QToolButton#StepButton:focus {{ border: 1px solid {t.focus}; }}
 QLabel[role="muted"] {{ color: {t.muted}; }}
 QLabel[role="success"] {{ color: {t.success}; }}
 QLabel[role="warning"] {{ color: {t.warning}; }}
@@ -186,6 +266,7 @@ QFrame#Card {{
     background: {t.surface}; border: 1px solid {t.border}; border-radius: 10px;
 }}
 QFrame#Card QLabel {{ background: transparent; }}
+{_tint_rules(t)}
 QFrame[role="banner-danger"] {{
     background: {t.danger_soft}; border: 1px solid {t.danger}; border-radius: 8px;
 }}
@@ -320,6 +401,19 @@ QGroupBox::title {{ subcontrol-origin: margin; left: 10px; padding: 0 4px; color
 """
 
 
+def _tint_rules(t: Tokens) -> str:
+    rules = []
+    for tint in TINTS:
+        bg, border, text = (getattr(t, f"{tint}_{part}") for part in ("bg", "border", "text"))
+        rules.append(
+            f'QFrame[tint="{tint}"] {{ background: {bg}; border: 1px solid {border}; '
+            f'border-radius: 10px; }}\n'
+            f'QFrame[tint="{tint}"] QLabel {{ background: transparent; border: none; }}\n'
+            f'QFrame[tint="{tint}"] QLabel[role="tintlabel"] {{ color: {text}; }}'
+        )
+    return "\n".join(rules)
+
+
 def qpalette(t: Tokens) -> QPalette:
     pal = QPalette()
     role = QPalette.ColorRole
@@ -441,9 +535,20 @@ def color(token: str) -> QColor:
 
 def set_role(widget: QWidget, role: str | None) -> QWidget:
     """Set the dynamic `role` property the stylesheet styles, and restyle now."""
-    if widget.property("role") == role:
+    return _set_style_property(widget, "role", role)
+
+
+def set_tint(widget: QWidget, tint: str) -> QWidget:
+    """Give a frame one of the :data:`TINTS` (background, border, label colour)."""
+    if tint not in TINTS:
+        raise ValueError(f"unknown tint {tint!r}")
+    return _set_style_property(widget, "tint", tint)
+
+
+def _set_style_property(widget: QWidget, name: str, value: str | None) -> QWidget:
+    if widget.property(name) == value:
         return widget
-    widget.setProperty("role", role)
+    widget.setProperty(name, value)
     style = widget.style()
     style.unpolish(widget)
     style.polish(widget)
@@ -550,7 +655,7 @@ def token_names() -> list[str]:
 
 
 __all__ = [
-    "DARK", "LIGHT", "MODES", "SYSTEM", "Tokens", "apply", "color", "contrast", "current",
-    "ensure", "icon", "icon_names", "manager", "qpalette", "set_role",
+    "DARK", "LIGHT", "MODES", "SYSTEM", "TINTS", "Tokens", "apply", "color", "contrast", "current",
+    "ensure", "icon", "icon_names", "manager", "qpalette", "set_role", "set_tint",
     "stylesheet", "token_names",
 ]

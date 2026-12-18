@@ -92,6 +92,16 @@ class HistoryPage(QWidget):
         self.table.resizeColumnsToContents()
         self.table.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
 
+    def select_run(self, record: RunRecord) -> bool:
+        """Select a run (matched by job and start time) and show its details."""
+        self.refresh()
+        for row, candidate in enumerate(self.records):
+            if (candidate.job_id, candidate.started) == (record.job_id, record.started):
+                self.table.selectRow(row)
+                self.table.scrollToItem(self.table.item(row, 0))
+                return True
+        return False
+
     def _show_details(self) -> None:
         rows = self.table.selectionModel().selectedRows()
         if not rows:

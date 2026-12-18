@@ -27,3 +27,17 @@ def format_duration(seconds: float | None) -> str:
 
 def format_time(value: datetime) -> str:
     return value.strftime("%Y-%m-%d %H:%M")
+
+
+def format_ago(when: datetime, now: datetime | None = None) -> str:
+    """'just now', '5 min ago', '2 h ago', '3 days ago'."""
+    now = now or datetime.now(when.tzinfo)
+    seconds = max((now - when).total_seconds(), 0)
+    if seconds < 60:
+        return "just now"
+    if seconds < 3600:
+        return f"{int(seconds // 60)} min ago"
+    if seconds < 86400:
+        return f"{int(seconds // 3600)} h ago"
+    days = int(seconds // 86400)
+    return "yesterday" if days == 1 else f"{days} days ago"

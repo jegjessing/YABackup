@@ -24,6 +24,7 @@ from yabackup.ui import theme
 from yabackup.ui.guides import GuidesPage
 from yabackup.ui.history_page import HistoryPage
 from yabackup.ui.jobs_page import JobsPage
+from yabackup.ui.overview_page import OverviewPage
 from yabackup.ui.repositories_page import RepositoriesPage
 from yabackup.ui.restic_setup import ResticBanner, ResticSetupDialog
 from yabackup.ui.settings_page import SettingsPage
@@ -46,14 +47,15 @@ class MainWindow(QMainWindow):
         self.resize(1100, 720)
         self.setWindowIcon(app_icon())
 
+        self.overview_page = OverviewPage(state)
         self.jobs_page = JobsPage(state)
         self.repositories_page = RepositoriesPage(state)
         self.snapshots_page = SnapshotsPage(state)
         self.history_page = HistoryPage(state)
         self.settings_page = SettingsPage(state)
         self.guides_page = GuidesPage()
-        # Room for an "Overview" entry at the top: add it first in this list.
         pages = [
+            ("Overview", "layout-dashboard", self.overview_page),
             ("Jobs", "hard-drive-upload", self.jobs_page),
             ("Repositories", "database", self.repositories_page),
             ("Snapshots & Restore", "rotate-ccw-clock", self.snapshots_page),
@@ -70,6 +72,15 @@ class MainWindow(QMainWindow):
             )
             self.stack.addWidget(page)
         self.sidebar.currentRowChanged.connect(self.stack.setCurrentIndex)
+        self.page_keys = {
+            "overview": self.overview_page, "jobs": self.jobs_page,
+            "repositories": self.repositories_page, "snapshots": self.snapshots_page,
+            "history": self.history_page, "guides": self.guides_page,
+            "settings": self.settings_page,
+        }
+        self.overview_page.navigate.connect(self.show_page)
+        self.overview_page.open_run.connect(self.show_run)
+        self.overview_page.maintenance_requested.connect(self.run_maintenance)
         self.sidebar.set_collapsed(state.config.settings.sidebar_collapsed)
         self.sidebar.collapsed_changed.connect(self._sidebar_collapsed)
         if state.config.repositories:
@@ -157,7 +168,20 @@ class MainWindow(QMainWindow):
         self.guides_page.browser.open(slug)
 
     def _open_settings(self) -> None:
-        self.sidebar.setCurrentRow(self.stack.indexOf(self.settings_page))
+        self.show_page("settings")
+
+    def show_page(self, key: str) -> None:
+        self.sidebar.setCurrentRow(self.stack.indexOf(self.page_keys[key]))
+
+    def show_run(self, record: RunRecord) -> None:
+        self.show_page("history")
+        self.history_page.select_run(record)
+
+    def run_maintenance(self, repository_id: str, read_data_subset: str) -> None:
+        """Run a repository check from the Overview; its output shows on the Repositories page."""
+        self.show_page("repositories")
+        if self.repositories_page.select_repository(repository_id):
+            self.repositories_page.check(read_data_subset)
 
     # -- tray -------------------------------------------------------------
 

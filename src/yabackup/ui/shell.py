@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from datetime import datetime
-
 from PySide6.QtCore import QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QIcon, QKeyEvent
 from PySide6.QtWidgets import (
@@ -18,6 +16,7 @@ from PySide6.QtWidgets import (
 )
 
 from yabackup import APP_NAME, __version__
+from yabackup.format import format_ago
 from yabackup.restic.installer import ResticStatus, parse_version
 from yabackup.ui import theme
 
@@ -186,20 +185,6 @@ class Sidebar(QFrame):
         else:
             self.restic_version.setText("restic not found")
             self.restic_version.setToolTip(status.problem)
-
-
-def format_ago(when: datetime, now: datetime | None = None) -> str:
-    """'just now', '5 min ago', '2 h ago', '3 days ago'."""
-    now = now or datetime.now(when.tzinfo)
-    seconds = max((now - when).total_seconds(), 0)
-    if seconds < 60:
-        return "just now"
-    if seconds < 3600:
-        return f"{int(seconds // 60)} min ago"
-    if seconds < 86400:
-        return f"{int(seconds // 3600)} h ago"
-    days = int(seconds // 86400)
-    return "yesterday" if days == 1 else f"{days} days ago"
 
 
 class StatusLine(QLabel):
