@@ -21,7 +21,8 @@ files, snapshots and computers.
 
 **Job**: YABackup's settings for one backup: what, where, when, how long.
 
-**Keyring**: the desktop's secure password store (KWallet, GNOME Keyring).
+**Keyring**: the system's secure password store (KWallet or GNOME Keyring on
+Linux, Keychain on macOS, Credential Manager on Windows).
 
 **Off-site**: in another building, so one disaster does not destroy both the
 original and the backup.
@@ -44,4 +45,5 @@ that moment.
 **SSH key**: a pair of files that lets a computer log in to a server without
 a password.
 
-**systemd timer**: the Linux mechanism YABackup uses to run scheduled backups.
+**systemd timer**: the Linux mechanism YABackup uses to run scheduled backups
+(on macOS launchd, on Windows Task Scheduler).

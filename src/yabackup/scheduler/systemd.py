@@ -1,34 +1,20 @@
-"""Schedule jobs with systemd user timers so backups run without the GUI.
+"""Linux: schedule jobs with systemd user timers.
 
 Each scheduled job gets `yabackup-<job id>.service` + `.timer` in
-~/.config/systemd/user. The service runs `python -m yabackup run-job <id>`.
+~/.config/systemd/user. The service runs `yabackup run-job <id>`.
 """
 
 from __future__ import annotations
 
-import os
 import shutil
 import subprocess
-import sys
 from dataclasses import dataclass
 from pathlib import Path
 
-import yabackup
-from yabackup import paths
+from yabackup import paths, system
 from yabackup.models import BackupJob
-
-CALENDAR_PRESETS = {
-    "Hourly": "hourly",
-    "Every 6 hours": "*-*-* 00/6:00:00",
-    "Daily at 02:00": "*-*-* 02:00:00",
-    "Daily at 12:30": "*-*-* 12:30:00",
-    "Weekly (Monday 03:00)": "Mon *-*-* 03:00:00",
-    "Monthly (1st, 04:00)": "*-*-01 04:00:00",
-}
-
-
-class SchedulerError(RuntimeError):
-    pass
+from yabackup.scheduler.base import Scheduler, SchedulerError, forwarded_environment
+from yabackup.scheduler.calendar import to_on_calendar
 
 
 @dataclass
@@ -49,15 +35,12 @@ def _quote(arg: str) -> str:
     return f'"{escaped}"'
 
 
-def render_units(job: BackupJob, python: str | None = None) -> UnitFiles:
-    python = python or sys.executable
-    package_root = str(Path(yabackup.__file__).resolve().parent.parent)
-    exec_start = " ".join(_quote(a) for a in [python, "-m", "yabackup", "run-job", job.id])
-    environment = [f'Environment="PYTHONPATH={package_root}"']
-    for name in ("YABACKUP_CONFIG_DIR", "YABACKUP_DATA_DIR"):
-        if os.environ.get(name):
-            environment.append(f'Environment="{name}={os.environ[name]}"')
-    env_lines = "\n".join(environment)
+def render_units(job: BackupJob, command: list[str] | None = None) -> UnitFiles:
+    command = command or system.self_command()
+    exec_start = " ".join(_quote(a) for a in [*command, "run-job", job.id])
+    env_lines = "\n".join(
+        f'Environment="{name}={value}"' for name, value in forwarded_environment().items()
+    )
     service = f"""[Unit]
 Description=YABackup job: {job.name}
 Wants=network-online.target
@@ -75,7 +58,7 @@ IOSchedulingClass=idle
 Description=YABackup schedule: {job.name}
 
 [Timer]
-OnCalendar={job.schedule.on_calendar}
+OnCalendar={to_on_calendar(job.schedule)}
 Persistent={"true" if job.schedule.persistent else "false"}
 {f"RandomizedDelaySec={delay * 60}" if delay > 0 else ""}
 [Install]
@@ -85,7 +68,10 @@ WantedBy=timers.target
     return UnitFiles(f"{base}.service", f"{base}.timer", service, timer)
 
 
-class SystemdScheduler:
+class SystemdScheduler(Scheduler):
+    backend_name = "systemd user timers"
+    supports_custom = True
+
     def __init__(self, unit_dir: Path | None = None, dry_run: bool = False) -> None:
         self.unit_dir = unit_dir or paths.systemd_user_dir()
         self.dry_run = dry_run or shutil.which("systemctl") is None
@@ -104,15 +90,8 @@ class SystemdScheduler:
             raise SchedulerError(result.stderr.strip() or f"systemctl {' '.join(args)} failed")
         return result
 
-    def apply(self, job: BackupJob) -> None:
-        """Install, update or remove the timer to match the job's schedule."""
-        if job.schedule.enabled:
-            self.install(job)
-        else:
-            self.remove(job)
-
     def install(self, job: BackupJob) -> None:
-        validate_calendar(job.schedule.on_calendar)
+        validate_calendar(to_on_calendar(job.schedule))
         units = render_units(job)
         self.unit_dir.mkdir(parents=True, exist_ok=True)
         (self.unit_dir / units.service_name).write_text(units.service, encoding="utf-8")
@@ -134,7 +113,6 @@ class SystemdScheduler:
         self._systemctl("daemon-reload")
 
     def next_run(self, job: BackupJob) -> str:
-        """Human readable next elapse time, or '' when not scheduled."""
         if self.dry_run or not job.schedule.enabled:
             return ""
         result = self._systemctl(

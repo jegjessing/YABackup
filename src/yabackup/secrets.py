@@ -25,7 +25,11 @@ def _key(repository_id: str, field: str) -> str:
 
 
 class KeyringSecretStore:
-    """Stores secrets in the desktop keyring (Secret Service, KWallet, ...)."""
+    """Stores secrets in the system keyring.
+
+    Linux: Secret Service (GNOME Keyring, KeePassXC) or KWallet. macOS: the login
+    Keychain. Windows: Credential Manager. The `keyring` package picks the backend.
+    """
 
     def __init__(self) -> None:
         try:
