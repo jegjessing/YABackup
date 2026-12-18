@@ -229,3 +229,45 @@ def test_snapshot_tree_keeps_deep_names_readable(qtbot, state):
     assert tree.columnWidth(0) >= 12 * tree.indentation() + text_width  # not cut off
     assert tree.columnWidth(0) > tree.viewport().width()  # scrolls sideways instead
     assert parent.toolTip(0) == path
+
+
+@pytest.mark.parametrize("platform, expected", [
+    ("IS_WINDOWS", r"%LOCALAPPDATA%\restic"),
+    ("IS_MACOS", "~/Library/Caches/restic"),
+    ("IS_LINUX", "~/.cache/restic"),
+])
+def test_restic_cache_hint_matches_the_platform(monkeypatch, platform, expected):
+    from yabackup import system
+
+    for flag in ("IS_WINDOWS", "IS_MACOS", "IS_LINUX"):
+        monkeypatch.setattr(system, flag, flag == platform)
+    assert expected in system.restic_cache_hint()
+
+
+def test_settings_cache_placeholder_uses_platform_hint(qtbot, state):
+    from yabackup import system
+    from yabackup.ui.settings_page import SettingsPage
+
+    page = SettingsPage(state)
+    qtbot.addWidget(page)
+    assert system.restic_cache_hint() in page.cache_dir.edit.placeholderText()
+
+
+def test_schedule_problem_uses_danger_role(qtbot, state):
+    from yabackup.models import Frequency
+    from yabackup.ui.job_dialog import JobDialog
+
+    repo = Repository("Disk", settings={"path": "/mnt/a"})
+    state.save_repository(repo)
+    job = BackupJob("Home", repo.id, sources=["/home/me"])
+    job.schedule.enabled = True
+    job.schedule.frequency = Frequency.WEEKLY
+    job.schedule.weekdays = [0]
+    dialog = JobDialog(state, job)
+    qtbot.addWidget(dialog)
+    assert dialog.next_run.property("role") is None
+    dialog.weekday_boxes[0].setChecked(False)
+    assert dialog.next_run.property("role") == "danger"
+    assert "<span" not in dialog.next_run.text()
+    dialog.weekday_boxes[2].setChecked(True)
+    assert dialog.next_run.property("role") is None

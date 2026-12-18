@@ -15,7 +15,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from yabackup import __version__, autostart, paths
+from yabackup import __version__, autostart, paths, system
 from yabackup.restic.installer import check_restic
 from yabackup.ui import theme
 from yabackup.ui.state import AppState
@@ -45,7 +45,7 @@ class SettingsPage(QWidget):
 
         self.cache_dir = PathEdit(directory=True)
         self.cache_dir.setText(settings.cache_dir)
-        self.cache_dir.setPlaceholderText("restic default (~/.cache/restic)")
+        self.cache_dir.setPlaceholderText(f"restic default ({system.restic_cache_hint()})")
 
         self.notifications = QCheckBox("Show desktop notifications when backups finish")
         self.notifications.setChecked(settings.notifications)

@@ -18,6 +18,7 @@ from yabackup.format import format_bytes, format_time
 from yabackup.history import RunRecord, RunStatus
 from yabackup.models import BackupJob, new_id, to_dict
 from yabackup.scheduler import SchedulerError
+from yabackup.scheduler.calendar import describe as describe_schedule
 from yabackup.ui import theme
 from yabackup.ui.dry_run_dialog import DryRunDialog
 from yabackup.ui.guides import page_header
@@ -132,7 +133,7 @@ class JobsPage(QWidget):
             except KeyError:
                 repo_name = "(missing)"
             record = last_runs.get(job.id)
-            schedule = job.schedule.on_calendar if job.schedule.enabled else "Manual"
+            schedule = describe_schedule(job.schedule) if job.schedule.enabled else "Manual"
             values = [
                 job.name, repo_name, ", ".join(job.sources), schedule,
                 format_time(record.started_at) if record else "Never",

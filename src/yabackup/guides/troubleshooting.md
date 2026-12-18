@@ -5,8 +5,13 @@
 
 - **History** shows every run with its full message.
 - The **log file** has every restic command YABackup ran and the error text
-  restic gave: `~/.local/share/yabackup/yabackup.log`. Passwords are never
-  written to it.
+  restic gave. Passwords are never written to it. It is `yabackup.log` in:
+  - Linux: `~/.local/share/yabackup/`
+  - macOS: `~/Library/Application Support/YABackup/` (scheduled runs also
+    write `logs/job-<id>.log` there)
+  - Windows: `%LOCALAPPDATA%\YABackup\`
+
+  The exact folders are shown at the bottom of **Settings**.
 
 ## Common messages
 
@@ -65,10 +70,32 @@ need them (see [Excluding files](guide:exclusions)).
 
 ### Keyring error / Could not read from keyring
 
-Passwords are stored in your desktop keyring (KWallet or GNOME Keyring). It
-must be unlocked. On KDE, make sure KWallet is enabled; on GNOME, that
-*Passwords and Keys* has a default keyring. Scheduled backups started before
-you log in cannot reach a locked keyring.
+Passwords are stored in your system keyring, which must be unlocked.
+
+- **Linux**: KWallet or GNOME Keyring (Secret Service). On KDE, make sure
+  KWallet is enabled; on GNOME, that *Passwords and Keys* has a default
+  keyring.
+- **macOS**: the login Keychain. If macOS asks whether YABackup (or Python)
+  may use a Keychain item, choose **Always Allow**, or scheduled runs cannot
+  read it.
+- **Windows**: Credential Manager; nothing to set up.
+
+Scheduled backups started before you log in cannot reach a locked keyring.
+
+### macOS: Operation not permitted
+
+macOS protects some folders (Desktop, Documents, Downloads, Mail, Photos
+libraries, other users' files). To back them up, open **System Settings →
+Privacy & Security → Full Disk Access** and add YABackup (when running from
+source: the Python program and your terminal). Scheduled runs need it too.
+
+### Windows: files in use are skipped
+
+Files that another program keeps open (for example Outlook's `.pst` or a
+running database) may be reported as unreadable. Close the program before
+the backup, or exclude those files. (restic can read open files through
+Volume Shadow Copy with `--use-fs-snapshot`, but that needs administrator
+rights, so YABackup does not offer it yet.)
 
 ### Retention fails with *permission denied* or *forbidden*
 
