@@ -1,0 +1,28 @@
+YABackup @VERSION@ for Windows
+==============================
+
+Everything is included: YABackup, Python, Qt and restic @RESTIC_VERSION@.
+You need no admin rights and nothing else installed. Windows 10 or 11, 64-bit.
+
+Install
+-------
+1. Unpack this zip (right-click > Extract All). Do not run it from inside
+   the zip.
+2. Double-click install.cmd.
+
+   It copies YABackup to %LOCALAPPDATA%\Programs\YABackup, adds YABackup to
+   the Start Menu, asks whether you also want a desktop shortcut, and starts
+   YABackup.
+
+If Windows SmartScreen says "Windows protected your PC", click More info,
+then Run anyway. YABackup is not signed with a paid certificate.
+
+Update: install the new version the same way; it replaces the old one.
+
+Uninstall
+---------
+Double-click uninstall.cmd. It removes YABackup, its shortcuts and its
+scheduled backups (the \YABackup\ folder in Task Scheduler). Your settings,
+backup history, saved passwords and backups are kept.
+
+Licences: LICENSE.txt (YABackup, MIT) and LICENSE-restic.txt (restic, BSD-2-Clause).

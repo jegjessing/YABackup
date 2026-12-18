@@ -57,7 +57,7 @@ def row_for(event: Verbose | Excluded) -> Row | None:
     if isinstance(event, Excluded):
         return Row(EXCLUDED, event.item, 0)
     status = ACTIONS.get(event.action)
-    if status is None or event.item.endswith("/"):
+    if status is None or event.item.endswith(("/", "\\")):  # a folder
         return None
     return Row(status, event.item, event.data_size)
 

@@ -5,6 +5,7 @@ import subprocess
 import sys
 import xml.etree.ElementTree as ET
 from datetime import date, datetime
+from pathlib import Path
 
 import pytest
 
@@ -20,6 +21,7 @@ from yabackup.scheduler import (
     default_scheduler,
     launchd,
     render_units,
+    systemd,
     validate_calendar,
     windows,
 )
@@ -146,7 +148,7 @@ def test_render_units():
 def test_render_units_frozen_has_no_pythonpath(monkeypatch):
     monkeypatch.setattr(sys, "frozen", True, raising=False)
     units = render_units(job_with())
-    assert f'ExecStart="{sys.executable}" "run-job" "j1"' in units.service
+    assert f'ExecStart={systemd._quote(sys.executable)} "run-job" "j1"' in units.service
     assert "PYTHONPATH" not in units.service
 
 
@@ -348,7 +350,7 @@ def test_schtasks_calls(monkeypatch, as_platform):
         calls.append((argv, kwargs.get("creationflags")))
         if argv[1] == "/Create":
             xml_file = argv[argv.index("/XML") + 1]
-            raw = open(xml_file, "rb").read()
+            raw = Path(xml_file).read_bytes()
             assert raw[:2] in (b"\xff\xfe", b"\xfe\xff")  # UTF-16 with BOM
             assert "<CalendarTrigger>" in raw.decode("utf-16")
         if argv[1] == "/Query":

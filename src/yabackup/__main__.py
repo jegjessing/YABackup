@@ -9,6 +9,28 @@ import time
 from datetime import datetime
 
 
+def _attach_parent_console() -> None:
+    """Windowed Windows build started from a terminal: print to that terminal.
+
+    A GUI-subsystem exe gets no console, so sys.stdout is None. AttachConsole
+    (ATTACH_PARENT_PROCESS) joins the console of the cmd/PowerShell window that
+    started it, if any; started by Task Scheduler there is none.
+    """
+    from yabackup import system
+
+    if not system.IS_WINDOWS or (sys.stdout is not None and sys.stderr is not None):
+        return
+    import ctypes
+
+    attach_parent_process = -1
+    if not ctypes.windll.kernel32.AttachConsole(attach_parent_process):
+        return
+    if sys.stdout is None:
+        sys.stdout = open("CONOUT$", "w", encoding="utf-8", buffering=1)  # noqa: SIM115
+    if sys.stderr is None:
+        sys.stderr = open("CONOUT$", "w", encoding="utf-8", buffering=1)  # noqa: SIM115
+
+
 def _ensure_output_streams() -> None:
     """A windowed (no console) Windows build has sys.stdout/stderr = None.
 
@@ -102,6 +124,9 @@ def _list_jobs() -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
+    args_given = sys.argv[1:] if argv is None else argv
+    if any(a in ("-h", "--help", "run-job", "list-jobs") for a in args_given):
+        _attach_parent_console()
     parser = argparse.ArgumentParser(prog="yabackup", description="Desktop GUI for restic")
     parser.add_argument(
         "--minimized", action="store_true", help="start hidden in the system tray"

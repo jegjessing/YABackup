@@ -1,0 +1,169 @@
+name: Build installers
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+  # Also on pull requests that change the packaging, so it is proven before merge.
+  pull_request:
+    paths:
+      - "packaging/**"
+      - ".github/workflows/build.yml"
+      - "pyproject.toml"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Ubuntu 22.04 (glibc 2.35) so the app also runs on older distributions.
+          - { name: linux-x86_64, runner: ubuntu-22.04 }
+          - { name: macos-arm64, runner: macos-latest }
+          - { name: macos-x86_64, runner: macos-15-intel }
+          - { name: windows-x86_64, runner: windows-latest }
+    env:
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+          cache: pip
+
+      - name: Qt libraries (Linux)
+        if: runner.os == 'Linux'
+        # The xcb libraries are bundled into the app, so users need not install them.
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libegl1 libgl1 libopengl0 libxkbcommon0 libxkbcommon-x11-0 \
+            libfontconfig1 libdbus-1-3 libxcb-cursor0 libxcb-icccm4 libxcb-image0 \
+            libxcb-keysyms1 libxcb-randr0 libxcb-render-util0 libxcb-shape0 \
+            libxcb-xinerama0 libxcb-xkb1
+
+      - name: Install
+        run: python -m pip install . pyinstaller
+
+      - name: Build
+        run: python packaging/build.py
+
+      - name: Smoke test the zip
+        shell: bash
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          set -euxo pipefail
+          zip=$(ls dist/YABackup-*.zip)
+          name=$(basename "$zip" .zip)
+          rm -rf smoke && mkdir smoke
+          case "$RUNNER_OS" in
+            macOS)
+              ditto -x -k "$zip" smoke
+              app="smoke/$name/YABackup.app/Contents/MacOS/YABackup"
+              restic="smoke/$name/YABackup.app/Contents/Frameworks/restic/restic"
+              codesign --verify --deep --strict "smoke/$name/YABackup.app" ;;
+            Linux)
+              unzip -q "$zip" -d smoke
+              app="smoke/$name/YABackup/YABackup"
+              restic="smoke/$name/YABackup/_internal/restic/restic" ;;
+            Windows)
+              python -c "import sys, zipfile; zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])" "$zip" smoke
+              app="smoke/$name/YABackup/YABackup.exe"
+              restic="smoke/$name/YABackup/_internal/restic/restic.exe" ;;
+          esac
+          ls -la "smoke/$name"
+          export YABACKUP_CONFIG_DIR="$PWD/smoke/config" YABACKUP_DATA_DIR="$PWD/smoke/data"
+          "$restic" version
+          "$app" list-jobs
+          # The GUI must start and keep running (offscreen, so nothing is shown).
+          "$app" & pid=$!
+          sleep 15
+          kill -0 "$pid"
+          kill "$pid" || true
+
+      - name: Install and uninstall (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          set -eux
+          name=$(basename dist/YABackup-*.zip .zip)
+          rm -rf unz && mkdir unz && unzip -q "dist/$name.zip" -d unz
+          export HOME="$PWD/fakehome"
+          mkdir -p "$HOME"
+          "unz/$name/install.sh"
+          test -x "$HOME/.local/opt/yabackup/YABackup"
+          test -L "$HOME/.local/bin/yabackup"
+          QT_QPA_PLATFORM=offscreen YABACKUP_CONFIG_DIR="$PWD/c" YABACKUP_DATA_DIR="$PWD/d" "$HOME/.local/bin/yabackup" list-jobs
+          cat "$HOME/.local/share/applications/yabackup.desktop"
+          test -f "$HOME/.local/share/icons/hicolor/256x256/apps/yabackup.png"
+          "unz/$name/uninstall.sh"
+          test ! -e "$HOME/.local/opt/yabackup"
+          test ! -e "$HOME/.local/bin/yabackup"
+          test ! -e "$HOME/.local/share/applications/yabackup.desktop"
+
+      - name: Install and uninstall (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $zip = Get-Item dist\YABackup-*.zip
+          Expand-Archive $zip.FullName -DestinationPath unz -Force
+          $dir = Join-Path unz $zip.BaseName
+          & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $dir install.ps1) -NoDesktopPrompt -NoLaunch
+          if ($LASTEXITCODE) { throw "install.ps1 failed" }
+          $exe = Join-Path $env:LOCALAPPDATA 'Programs\YABackup\YABackup.exe'
+          $lnk = Join-Path ([Environment]::GetFolderPath('Programs')) 'YABackup.lnk'
+          if (-not (Test-Path $exe)) { throw "$exe missing" }
+          if (-not (Test-Path $lnk)) { throw "$lnk missing" }
+          $target = (New-Object -ComObject WScript.Shell).CreateShortcut($lnk).TargetPath
+          Write-Host "Shortcut points to $target"
+          if ($target -ne $exe) { throw "shortcut target is $target" }
+          # a scheduled task in \YABackup\ that uninstall must remove
+          $action = New-ScheduledTaskAction -Execute $exe -Argument 'run-job test'
+          $trigger = New-ScheduledTaskTrigger -Daily -At 3am
+          Register-ScheduledTask -TaskPath '\YABackup\' -TaskName 'yabackup-test' -Action $action -Trigger $trigger | Out-Null
+          & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $dir uninstall.ps1)
+          if ($LASTEXITCODE) { throw "uninstall.ps1 failed" }
+          if (Test-Path $exe) { throw "$exe still there" }
+          if (Test-Path $lnk) { throw "$lnk still there" }
+          if (Get-ScheduledTask -TaskPath '\YABackup\' -ErrorAction SilentlyContinue) { throw "task still there" }
+          Write-Host "install/uninstall OK"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: YABackup-${{ matrix.name }}
+          path: |
+            dist/*.zip
+            dist/*.zip.sha256
+          if-no-files-found: error
+
+  release:
+    name: Draft release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Attach the zips to a draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          ls -la dist
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/* --clobber --repo "$GITHUB_REPOSITORY"
+          else
+            gh release create "$TAG" dist/* --draft --generate-notes \
+              --title "YABackup ${TAG#v}" --repo "$GITHUB_REPOSITORY"
+          fi

@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import dataclasses
 import threading
 from dataclasses import dataclass
 
+from yabackup import system
 from yabackup.models import BackupJob, Repository, RetentionPolicy
 from yabackup.restic import commands, parser
 from yabackup.restic.process import (
@@ -13,6 +15,7 @@ from yabackup.restic.process import (
     ResticProcess,
     Result,
 )
+from yabackup.restic.snapshot_paths import drive_of, to_native, to_snapshot
 from yabackup.secrets import SecretStore
 
 
@@ -39,6 +42,10 @@ class CancelToken:
             self._process = process
             if process and self._event.is_set():
                 process.cancel()
+
+
+# RestoreRequest.target meaning "where the files came from".
+ORIGINAL_LOCATION = "/"
 
 
 @dataclass
@@ -124,6 +131,8 @@ class ResticClient:
         return parser.parse_snapshots(self.run(commands.snapshots_args(tag)).stdout)
 
     def list_directory(self, snapshot_id: str, path: str) -> list[parser.Node]:
+        """Children of `path` (a snapshot path, or a native path) in a snapshot."""
+        path = to_snapshot(path)
         result = self.run(commands.ls_args(snapshot_id, path))
         return parser.parse_ls(result.stdout, path)
 
@@ -152,10 +161,13 @@ class ResticClient:
         self, job: BackupJob, on_event: EventCallback | None = None,
         cancel: CancelToken | None = None, dry_run: bool = False,
     ) -> Result:
-        """Back up the job's sources. With dry_run nothing is written."""
+        """Back up the job's sources. With dry_run nothing is written.
+
+        Per-file reports carry native paths, like the job's sources.
+        """
         result = self.run(
-            commands.backup_args(job, dry_run=dry_run), streaming=True, on_event=on_event,
-            cancel=cancel, check=False,
+            commands.backup_args(job, dry_run=dry_run), streaming=True,
+            on_event=_native_items(on_event), cancel=cancel, check=False,
         )
         if not (result.ok or result.partial):
             raise ResticCommandError(result)
@@ -165,12 +177,62 @@ class ResticClient:
         self, request: RestoreRequest, on_event: EventCallback | None = None,
         cancel: CancelToken | None = None,
     ) -> Result:
+        includes = [to_snapshot(path) for path in request.includes]
+        if system.IS_WINDOWS and request.target == ORIGINAL_LOCATION:
+            return self._restore_original_windows(request, includes, on_event, cancel)
         args = commands.restore_args(
             request.snapshot_id,
             request.target,
-            request.includes,
+            includes,
             overwrite=request.overwrite,
             verify=request.verify,
             dry_run=request.dry_run,
         )
         return self.run(args, streaming=True, on_event=on_event, cancel=cancel)
+
+    def _restore_original_windows(
+        self, request: RestoreRequest, includes: list[str],
+        on_event: EventCallback | None, cancel: CancelToken | None,
+    ) -> Result:
+        """Restore to where the files came from, one drive at a time.
+
+        Snapshot paths start with the drive (/C/Users/...), so restoring the
+        snapshot's /C folder (restic's <snapshot>:<subfolder> syntax) into the drive root
+        puts every file back in place.
+        """
+        if not includes:
+            includes = [node.path for node in self.list_directory(request.snapshot_id, "/")]
+        by_drive: dict[str, list[str]] = {}
+        for path in includes:
+            drive = drive_of(path)
+            if not drive:
+                raise ValueError(
+                    f"{path} is not on a drive letter; restore it into a folder instead."
+                )
+            by_drive.setdefault(drive, []).append(path[len(drive) + 1:] or "/")
+        result: Result | None = None
+        for drive, paths in by_drive.items():
+            args = commands.restore_args(
+                f"{request.snapshot_id}:/{drive}",
+                f"{drive}:\\",
+                [] if "/" in paths else paths,
+                overwrite=request.overwrite,
+                verify=request.verify,
+                dry_run=request.dry_run,
+            )
+            result = self.run(args, streaming=True, on_event=on_event, cancel=cancel)
+        assert result is not None
+        return result
+
+
+def _native_items(on_event: EventCallback | None) -> EventCallback | None:
+    """Report backup's per-file Verbose items as native paths (see snapshot_paths)."""
+    if on_event is None or not system.IS_WINDOWS:
+        return on_event
+
+    def convert(event: parser.Event) -> None:
+        if isinstance(event, parser.Verbose):
+            event = dataclasses.replace(event, item=to_native(event.item))
+        on_event(event)
+
+    return convert

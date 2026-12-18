@@ -73,21 +73,21 @@ class FakeWinreg(types.SimpleNamespace):
         def __exit__(self, *exc):
             return False
 
-    def OpenKey(self, root, path):  # noqa: N802 - winreg's names
+    def OpenKey(self, root, path):
         assert (root, path) == ("HKCU", autostart.RUN_KEY)
         return self._Key()
 
-    CreateKey = OpenKey  # noqa: N815
+    CreateKey = OpenKey
 
-    def QueryValueEx(self, key, name):  # noqa: N802
+    def QueryValueEx(self, key, name):
         if name not in self.values:
             raise FileNotFoundError(name)
         return self.values[name], self.REG_SZ
 
-    def SetValueEx(self, key, name, reserved, kind, value):  # noqa: N802
+    def SetValueEx(self, key, name, reserved, kind, value):
         self.values[name] = value
 
-    def DeleteValue(self, key, name):  # noqa: N802
+    def DeleteValue(self, key, name):
         if name not in self.values:
             raise FileNotFoundError(name)
         del self.values[name]
