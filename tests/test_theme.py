@@ -107,6 +107,9 @@ def test_text_colours_meet_wcag_aa():
         ("sidebar_muted", "sidebar"), ("sidebar_active_text", "sidebar_active"),
         ("text", "selection"), ("text", "danger_soft"),
     ]
+    for tint in theme.TINTS:  # stat cards: value, detail and label on the tinted background
+        pairs += [("text", f"{tint}_bg"), ("muted", f"{tint}_bg"), (f"{tint}_text", f"{tint}_bg")]
+    pairs += [("accent_text", "blue_bg")]  # step numbers
     for tokens in (theme.LIGHT_TOKENS, theme.DARK_TOKENS):
         for fg, bg in pairs:
             ratio = theme.contrast(getattr(tokens, fg), getattr(tokens, bg))
@@ -171,14 +174,14 @@ def test_sidebar_navigation_keyboard_and_names(qtbot, state):
     qtbot.addWidget(window)
     sidebar = window.sidebar
     names = [b.accessibleName() for b in sidebar.buttons]
-    assert names == ["Jobs", "Repositories", "Snapshots & Restore", "History", "Guides",
-                     "Settings"]
-    sidebar.setCurrentRow(1)
+    assert names == ["Overview", "Jobs", "Repositories", "Snapshots & Restore", "History",
+                     "Guides", "Settings"]
+    sidebar.setCurrentRow(2)
     assert window.stack.currentWidget() is window.repositories_page
     qtbot.keyClick(sidebar, Qt.Key.Key_Down)
     assert window.stack.currentWidget() is window.snapshots_page
     qtbot.keyClick(sidebar, Qt.Key.Key_Up)
-    assert sidebar.currentRow() == 1
+    assert sidebar.currentRow() == 2
 
 
 def test_every_page_has_a_header(qtbot, state):

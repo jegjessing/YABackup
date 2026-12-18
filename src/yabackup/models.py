@@ -232,6 +232,8 @@ class AppSettings:
     cache_dir: str = ""
     theme: str = "system"  # system, light or dark
     sidebar_collapsed: bool = False
+    restore_tested: bool = False  # a real restore has finished at least once
+    setup_hidden: bool = False  # the Overview's "Get started" card was dismissed
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> AppSettings:

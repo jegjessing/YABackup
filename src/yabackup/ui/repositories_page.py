@@ -143,6 +143,13 @@ class RepositoriesPage(QWidget):
         except KeyError:
             return None
 
+    def select_repository(self, repository_id: str) -> bool:
+        for row in range(self.table.rowCount()):
+            if self.table.item(row, 0).data(Qt.ItemDataRole.UserRole) == repository_id:
+                self.table.selectRow(row)
+                return True
+        return False
+
     def _update_buttons(self) -> None:
         has_selection = self.selected_repository() is not None
         for widget in self._repo_buttons:

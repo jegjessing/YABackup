@@ -29,7 +29,7 @@ def test_main_window_opens_getting_started_guide_when_empty(qtbot, state):
     qtbot.addWidget(window)
     assert window.stack.currentWidget() is window.guides_page
     assert window.guides_page.browser.current_slug() == "getting-started"
-    assert window.sidebar.count() == 6
+    assert window.sidebar.count() == 7
 
 
 def test_job_dialog_help_follows_tab(qtbot, state):
