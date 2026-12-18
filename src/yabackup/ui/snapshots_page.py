@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QEvent, Qt, QTimer
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QComboBox,
@@ -12,9 +12,7 @@ from PySide6.QtWidgets import (
     QHeaderView,
     QLabel,
     QPlainTextEdit,
-    QPushButton,
     QSplitter,
-    QStyle,
     QTableWidget,
     QTableWidgetItem,
     QTreeWidget,
@@ -27,15 +25,30 @@ from shiboken6 import isValid
 from yabackup.format import format_bytes, format_time
 from yabackup.models import Repository
 from yabackup.restic.parser import DiffResult, Node, Snapshot
+from yabackup.ui import theme
 from yabackup.ui.guides import page_header
 from yabackup.ui.progress import ProgressCard
 from yabackup.ui.restore_dialog import RestoreDialog
 from yabackup.ui.state import AppState
-from yabackup.ui.widgets import confirm, show_error
+from yabackup.ui.widgets import (
+    Card,
+    button,
+    confirm,
+    page_layout,
+    show_error,
+    style_table,
+)
 
 PATH_ROLE = Qt.ItemDataRole.UserRole
 LOADED_ROLE = Qt.ItemDataRole.UserRole + 1
 PLACEHOLDER = "Loading…"
+
+
+def short_path(path: str) -> str:
+    """Last folder of a backed-up path ('/home/me/Documents' -> 'Documents');
+    the full paths are in the tooltip."""
+    name = path.rstrip("/\\").replace("\\", "/").rsplit("/", 1)[-1]
+    return name or path
 
 
 class SnapshotsPage(QWidget):
@@ -45,39 +58,53 @@ class SnapshotsPage(QWidget):
         self.snapshots: list[Snapshot] = []
         self.current_snapshot: Snapshot | None = None
         self.restore_cards: list[ProgressCard] = []
+        self._folder_icon = theme.icon("folder", "accent_text")
+        self._file_icon = theme.icon("file", "muted")
 
         self.repository = QComboBox()
         self.repository.currentIndexChanged.connect(self._repository_changed)
         self.job_filter = QComboBox()
         self.job_filter.currentIndexChanged.connect(self.refresh)
-        refresh = QPushButton("Refresh")
+        refresh = button("Refresh", "refresh-cw")
         refresh.clicked.connect(self.refresh)
         top = QHBoxLayout()
+        top.setSpacing(8)
         top.addWidget(QLabel("Repository"))
         top.addWidget(self.repository, 1)
+        top.addSpacing(8)
         top.addWidget(QLabel("Job"))
         top.addWidget(self.job_filter, 1)
-        top.addWidget(refresh)
 
         self.table = QTableWidget(0, 5)
         self.table.setHorizontalHeaderLabels(["ID", "Time", "Host", "Paths", "Tags"])
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
-        self.table.verticalHeader().hide()
+        style_table(self.table)
         self.table.itemSelectionChanged.connect(self._selection_changed)
 
         self.tree = QTreeWidget()
         self.tree.setHeaderLabels(["Name", "Size", "Modified"])
         header = self.tree.header()
         header.setStretchLastSection(False)
-        header.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+        # Name fills the free space but never shrinks below its content, so deep
+        # paths scroll sideways instead of losing their names (see _fit_name_column).
+        header.setSectionResizeMode(0, QHeaderView.ResizeMode.Interactive)
         header.setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
         header.setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
+        self.tree.setIndentation(16)
+        self.tree.setTextElideMode(Qt.TextElideMode.ElideNone)
+        self.tree.setHorizontalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
+        self.tree.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        self.tree.itemExpanded.connect(self._fit_name_column_later)
+        self.tree.itemCollapsed.connect(self._fit_name_column_later)
+        self.tree.viewport().installEventFilter(self)
+        style_table(self.tree)
         self.tree.itemExpanded.connect(self._load_children)
         self.tree.itemChanged.connect(self._propagate_check)
         self.tree_label = QLabel("Select a snapshot to browse its files. "
                                  "Tick files or folders to restore only those.")
         self.tree_label.setWordWrap(True)
+        theme.set_role(self.tree_label, "muted")
         right = QWidget()
         right_layout = QVBoxLayout(right)
         right_layout.setContentsMargins(0, 0, 0, 0)
@@ -87,27 +114,38 @@ class SnapshotsPage(QWidget):
         splitter = QSplitter()
         splitter.addWidget(self.table)
         splitter.addWidget(right)
-        splitter.setSizes([520, 480])
+        splitter.setSizes([500, 540])  # favour the file tree a little
+        splitter.setStretchFactor(0, 6)
+        splitter.setStretchFactor(1, 7)
 
-        self.restore_button = QPushButton("Restore…")
-        self.diff_button = QPushButton("Compare two")
-        self.forget_button = QPushButton("Delete snapshots…")
+        self.restore_button = button("Restore…", "rotate-ccw", role="primary")
+        self.diff_button = button("Compare two", "git-compare")
+        self.forget_button = button("Delete snapshots…", "trash", role="danger")
         self.restore_button.clicked.connect(self.restore)
         self.diff_button.clicked.connect(self.compare)
         self.forget_button.clicked.connect(self.forget)
         self.status = QLabel()
+        theme.set_role(self.status, "muted")
         actions = QHBoxLayout()
+        actions.setSpacing(8)
         actions.addWidget(self.status, 1)
         actions.addWidget(self.diff_button)
         actions.addWidget(self.forget_button)
         actions.addWidget(self.restore_button)
 
         self.activity = QVBoxLayout()
-        layout = QVBoxLayout(self)
-        layout.addLayout(page_header("Snapshots", "restoring"))
-        layout.addLayout(top)
-        layout.addWidget(splitter, 1)
-        layout.addLayout(actions)
+        self.header = page_header(
+            "Snapshots & Restore", "restoring",
+            subtitle="Browse your backups and bring files back.",
+        )
+        self.header.add_action(refresh)
+        card = Card()
+        card.addLayout(top)
+        card.addWidget(splitter, 1)
+        card.addLayout(actions)
+        layout = page_layout(self)
+        layout.addWidget(self.header)
+        layout.addWidget(card, 1)
         layout.addLayout(self.activity)
 
         state.config_changed.connect(self._reload_repositories)
@@ -188,20 +226,35 @@ class SnapshotsPage(QWidget):
         for row, snapshot in enumerate(snapshots):
             tags = list(snapshot.user_tags)
             if snapshot.job_id in jobs:
-                tags.insert(0, f"job: {jobs[snapshot.job_id]}")
+                tags.insert(0, jobs[snapshot.job_id])  # the job name is its tag
             values = [
                 snapshot.short_id, format_time(snapshot.time), snapshot.hostname,
-                ", ".join(snapshot.paths), ", ".join(tags),
+                ", ".join(short_path(path) for path in snapshot.paths), ", ".join(tags),
             ]
+            tips = ["", "", snapshot.hostname, "\n".join(snapshot.paths), "\n".join(tags)]
             for column, value in enumerate(values):
                 item = QTableWidgetItem(value)
                 item.setData(PATH_ROLE, row)
-                item.setToolTip("\n".join(snapshot.paths))
+                item.setToolTip(tips[column] or "\n".join(snapshot.paths))
                 self.table.setItem(row, column, item)
-        self.table.resizeColumnsToContents()
-        self.table.horizontalHeader().setSectionResizeMode(3, QHeaderView.ResizeMode.Stretch)
+        self._size_snapshot_columns()
         self.status.setText(f"{len(snapshots)} snapshot(s)")
         self._update_buttons()
+
+    def _size_snapshot_columns(self) -> None:
+        """ID and time fit; host and tags get a capped width; paths take the rest.
+
+        Host is hidden while every snapshot comes from one computer.
+        """
+        header = self.table.horizontalHeader()
+        self.table.resizeColumnsToContents()
+        hosts = {snapshot.hostname for snapshot in self.snapshots}
+        self.table.setColumnHidden(2, len(hosts) <= 1)
+        for column, cap in ((2, 140), (4, 100)):
+            header.setSectionResizeMode(column, QHeaderView.ResizeMode.Interactive)
+            self.table.setColumnWidth(column, min(self.table.columnWidth(column), cap))
+        header.setSectionResizeMode(3, QHeaderView.ResizeMode.Stretch)
+        header.setMinimumSectionSize(60)
 
     def selected_snapshots(self) -> list[Snapshot]:
         model = self.table.selectionModel()
@@ -232,11 +285,10 @@ class SnapshotsPage(QWidget):
                   node: Node | None = None) -> QTreeWidgetItem:
         item = QTreeWidgetItem([name])
         item.setData(0, PATH_ROLE, path)
+        item.setToolTip(0, path)
         item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
         item.setCheckState(0, Qt.CheckState.Unchecked)
-        style = self.style()
-        pixmap = QStyle.StandardPixmap.SP_DirIcon if is_dir else QStyle.StandardPixmap.SP_FileIcon
-        item.setIcon(0, style.standardIcon(pixmap))
+        item.setIcon(0, self._folder_icon if is_dir else self._file_icon)
         if node and not is_dir:
             item.setText(1, format_bytes(node.size))
         if node and node.mtime:
@@ -260,6 +312,36 @@ class SnapshotsPage(QWidget):
                 stack.extend(child.child(i) for i in range(child.childCount()))
         self.tree.blockSignals(False)
         self.tree.viewport().update()
+
+    def eventFilter(self, watched, event) -> bool:
+        if watched is self.tree.viewport() and event.type() == QEvent.Type.Resize:
+            self._fit_name_column_later()
+        return super().eventFilter(watched, event)
+
+    def _fit_name_column_later(self, *_args) -> None:
+        QTimer.singleShot(0, self._fit_name_column)
+
+    def _fit_name_column(self) -> None:
+        """Give Name all free width, but at least what its visible rows need."""
+        if not isValid(self.tree):
+            return
+        others = self.tree.columnWidth(1) + self.tree.columnWidth(2)
+        free = self.tree.viewport().width() - others
+        self.tree.setColumnWidth(0, max(self._name_width_needed(), free, 160))
+
+    def _name_width_needed(self) -> int:
+        """Width of the widest shown name, indentation included (all rows, not
+        only those in view, so scrolling down never reveals cut-off names)."""
+        indent = self.tree.indentation()
+        widest = 0
+        stack = [(self.tree.topLevelItem(i), 1) for i in range(self.tree.topLevelItemCount())]
+        while stack and len(stack) < 5000:
+            item, depth = stack.pop()
+            index = self.tree.indexFromItem(item, 0)
+            widest = max(widest, depth * indent + self.tree.sizeHintForIndex(index).width())
+            if item.isExpanded():
+                stack.extend((item.child(i), depth + 1) for i in range(item.childCount()))
+        return widest + 4
 
     def _load_children(self, item: QTreeWidgetItem) -> None:
         if item.data(0, LOADED_ROLE) or not self.current_snapshot:
@@ -286,6 +368,7 @@ class SnapshotsPage(QWidget):
                 item.addChild(QTreeWidgetItem(["(empty)"]))
             elif len(nodes) == 1 and nodes[0].is_dir:
                 item.child(0).setExpanded(True)  # walk down long single-folder chains
+            self._fit_name_column_later()
 
         def failed(message: str) -> None:
             if not isValid(item):

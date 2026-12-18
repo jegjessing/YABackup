@@ -8,10 +8,8 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QHeaderView,
     QPlainTextEdit,
-    QPushButton,
     QTableWidget,
     QTableWidgetItem,
-    QVBoxLayout,
     QWidget,
 )
 
@@ -23,7 +21,14 @@ from yabackup.secrets import SecretError
 from yabackup.ui.guides import page_header
 from yabackup.ui.repository_dialog import RepositoryDialog
 from yabackup.ui.state import AppState
-from yabackup.ui.widgets import confirm, hint, show_error
+from yabackup.ui.widgets import (
+    Card,
+    button,
+    confirm,
+    page_layout,
+    show_error,
+    style_table,
+)
 
 
 class RepositoriesPage(QWidget):
@@ -36,21 +41,21 @@ class RepositoriesPage(QWidget):
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
-        self.table.verticalHeader().hide()
+        style_table(self.table)
         header = self.table.horizontalHeader()
         header.setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
         self.table.doubleClicked.connect(self.edit_repository)
         self.table.itemSelectionChanged.connect(self._update_buttons)
 
-        self.add_button = QPushButton("Add…")
-        self.edit_button = QPushButton("Edit…")
-        self.delete_button = QPushButton("Remove")
-        self.init_button = QPushButton("Initialize")
-        self.check_button = QPushButton("Check integrity")
-        self.verify_button = QPushButton("Verify data (10%)")
-        self.stats_button = QPushButton("Statistics")
-        self.prune_button = QPushButton("Prune")
-        self.unlock_button = QPushButton("Unlock")
+        self.add_button = button("Add…", "plus", role="primary")
+        self.edit_button = button("Edit…", "pencil")
+        self.delete_button = button("Remove", "trash", role="danger")
+        self.init_button = button("Initialize", "database")
+        self.check_button = button("Check integrity", "shield-check")
+        self.verify_button = button("Verify data (10%)", "circle-check")
+        self.stats_button = button("Statistics", "chart-column")
+        self.prune_button = button("Prune", "scissors")
+        self.unlock_button = button("Unlock", "lock-open")
         self.add_button.clicked.connect(self.add_repository)
         self.edit_button.clicked.connect(self.edit_repository)
         self.delete_button.clicked.connect(self.delete_repository)
@@ -65,16 +70,19 @@ class RepositoriesPage(QWidget):
         self.unlock_button.setToolTip("Remove stale locks left by a crashed restic process")
 
         buttons = QHBoxLayout()
-        for button in (self.add_button, self.edit_button, self.delete_button):
-            buttons.addWidget(button)
+        buttons.setSpacing(8)
+        for widget in (self.edit_button, self.delete_button):
+            buttons.addWidget(widget)
         buttons.addStretch()
+        buttons.addWidget(self.add_button)
         self._repo_buttons = (
             self.edit_button, self.delete_button, self.init_button, self.check_button,
             self.verify_button, self.stats_button, self.prune_button, self.unlock_button,
         )
         maintenance = QHBoxLayout()
-        for button in self._repo_buttons[2:]:
-            maintenance.addWidget(button)
+        maintenance.setSpacing(8)
+        for widget in self._repo_buttons[2:]:
+            maintenance.addWidget(widget)
         maintenance.addStretch()
 
         self.output = QPlainTextEdit()
@@ -82,16 +90,21 @@ class RepositoriesPage(QWidget):
         self.output.setMaximumBlockCount(5000)
         self.output.setPlaceholderText("Results of maintenance tasks appear here.")
 
-        layout = QVBoxLayout(self)
-        layout.addLayout(page_header("Repositories", "choosing-storage"))
-        layout.addWidget(hint(
-            "A repository is an encrypted, deduplicated store for your snapshots. "
-            "It can live on a local disk, an SSH server or cloud storage."
-        ))
-        layout.addLayout(buttons)
-        layout.addWidget(self.table, 2)
-        layout.addLayout(maintenance)
-        layout.addWidget(self.output, 1)
+        self.header = page_header(
+            "Repositories", "choosing-storage",
+            subtitle="Encrypted places for your backups: a local disk, an SSH server "
+                     "or cloud storage.",
+        )
+        repos = Card()
+        repos.addLayout(buttons)
+        repos.addWidget(self.table, 1)
+        tools = Card("Maintenance")
+        tools.addLayout(maintenance)
+        tools.addWidget(self.output, 1)
+        layout = page_layout(self)
+        layout.addWidget(self.header)
+        layout.addWidget(repos, 3)
+        layout.addWidget(tools, 2)
 
         state.config_changed.connect(self.refresh)
         self.refresh()
@@ -132,8 +145,8 @@ class RepositoriesPage(QWidget):
 
     def _update_buttons(self) -> None:
         has_selection = self.selected_repository() is not None
-        for button in self._repo_buttons:
-            button.setEnabled(has_selection)
+        for widget in self._repo_buttons:
+            widget.setEnabled(has_selection)
 
     # -- add / edit / delete ----------------------------------------------
 

@@ -5,7 +5,7 @@ from __future__ import annotations
 import copy
 from datetime import datetime
 
-from PySide6.QtCore import QTime
+from PySide6.QtCore import Qt, QTime
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -36,6 +36,7 @@ from yabackup.models import (
     Schedule,
 )
 from yabackup.scheduler import SchedulerError, calendar, validate_calendar
+from yabackup.ui import theme
 from yabackup.ui.dry_run_dialog import DryRunDialog
 from yabackup.ui.guides import help_button
 from yabackup.ui.retention_preview import RetentionPreviewDialog
@@ -87,7 +88,7 @@ class JobDialog(QDialog):
         tabs.addTab(self._schedule_tab(), "Schedule")
 
         self.error = QLabel()
-        self.error.setStyleSheet("color: #c0392b;")
+        theme.set_role(self.error, "danger")
         self.error.setWordWrap(True)
         buttons = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Save | QDialogButtonBox.StandardButton.Cancel
@@ -265,6 +266,8 @@ class JobDialog(QDialog):
             "at the same moment."
         )
         self.next_run = QLabel()
+        self.next_run.setTextFormat(Qt.TextFormat.PlainText)
+        self.next_run.setWordWrap(True)
 
         form.addRow("", self.schedule_enabled)
         form.addRow("How often", self.frequency)
@@ -340,8 +343,10 @@ class JobDialog(QDialog):
         elif not problem:
             next_run = calendar.format_next(calendar.next_run(schedule, datetime.now()))
         if problem:
-            self.next_run.setText(f"<span style='color:#c0392b'>{problem}</span>")
+            theme.set_role(self.next_run, "danger")
+            self.next_run.setText(problem)
             return False
+        theme.set_role(self.next_run, None)
         self.next_run.setText(next_run or "–")
         return True
 

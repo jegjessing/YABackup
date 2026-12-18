@@ -24,7 +24,7 @@ class ProgressCard(QFrame):
         super().__init__(parent)
         self.task = task
         self.errors: list[str] = []
-        self.setFrameShape(QFrame.Shape.StyledPanel)
+        self.setObjectName("ProgressCard")
 
         self.title = QLabel(f"<b>{title}</b>")
         self.stage = QLabel("Starting…")
@@ -38,6 +38,8 @@ class ProgressCard(QFrame):
         self.cancel_button.clicked.connect(self._cancel)
 
         grid = QGridLayout(self)
+        grid.setContentsMargins(16, 12, 16, 12)
+        grid.setVerticalSpacing(6)
         grid.addWidget(self.title, 0, 0)
         grid.addWidget(self.stage, 0, 1, alignment=Qt.AlignmentFlag.AlignRight)
         grid.addWidget(self.bar, 1, 0, 1, 2)

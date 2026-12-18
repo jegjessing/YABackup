@@ -41,6 +41,8 @@ boot media) is out of scope.
 - **History:** every run, manual or scheduled, with its full summary.
 - **Notifications:** a tray icon with "Run backup now" for each job, and
   desktop notifications when a backup finishes.
+- **Look:** light and dark themes (or follow the system, live), the same on
+  Linux, macOS and Windows, with a collapsible sidebar.
 
 ## Guides
 
@@ -126,4 +128,6 @@ src/yabackup/
   system.py    platform checks, how to start YABackup itself, bundled restic
   config.py, history.py, secrets.py, models.py
   ui/          PySide6 pages, dialogs, background tasks
+  ui/theme.py  design tokens, the app-wide stylesheet and themed icons
+  ui/icons/    line icons from Lucide (ISC licence, see LICENSE-lucide.txt)
 ```

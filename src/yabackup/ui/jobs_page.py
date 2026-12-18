@@ -8,7 +8,6 @@ from PySide6.QtWidgets import (
     QAbstractItemView,
     QHBoxLayout,
     QHeaderView,
-    QPushButton,
     QTableWidget,
     QTableWidgetItem,
     QVBoxLayout,
@@ -20,20 +19,34 @@ from yabackup.history import RunRecord, RunStatus
 from yabackup.models import BackupJob, new_id, to_dict
 from yabackup.scheduler import SchedulerError
 from yabackup.scheduler.calendar import describe as describe_schedule
+from yabackup.ui import theme
 from yabackup.ui.dry_run_dialog import DryRunDialog
 from yabackup.ui.guides import page_header
 from yabackup.ui.job_dialog import JobDialog
 from yabackup.ui.progress import ProgressCard
 from yabackup.ui.state import AppState
 from yabackup.ui.tasks import Task
-from yabackup.ui.widgets import confirm, hint, show_error
+from yabackup.ui.widgets import (
+    Card,
+    button,
+    confirm,
+    page_layout,
+    show_error,
+    style_table,
+)
 
-STATUS_COLORS = {
-    RunStatus.SUCCESS: QColor("#27ae60"),
-    RunStatus.WARNING: QColor("#e67e22"),
-    RunStatus.FAILED: QColor("#c0392b"),
-    RunStatus.CANCELLED: QColor("#7f8c8d"),
+STATUS_TOKENS = {
+    RunStatus.SUCCESS: "success",
+    RunStatus.WARNING: "warning",
+    RunStatus.FAILED: "danger",
+    RunStatus.CANCELLED: "muted",
 }
+
+
+def status_color(status: RunStatus) -> QColor:
+    """Theme colour for a run result."""
+    return theme.color(STATUS_TOKENS[status])
+
 COLUMNS = ["Name", "Repository", "Sources", "Schedule", "Last run", "Result"]
 
 
@@ -57,18 +70,19 @@ class JobsPage(QWidget):
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
-        self.table.verticalHeader().hide()
+        style_table(self.table)
         self.table.doubleClicked.connect(self.edit_job)
         self.table.itemSelectionChanged.connect(self._update_buttons)
 
-        self.new_button = QPushButton("New job…")
-        self.edit_button = QPushButton("Edit…")
-        self.duplicate_button = QPushButton("Duplicate")
-        self.delete_button = QPushButton("Delete")
-        self.dry_run_button = QPushButton("Dry run…")
-        self.dry_run_button.setToolTip("Show what would be backed up, without uploading")
+        self.new_button = button("New job…", "plus")
+        self.edit_button = button("Edit…", "pencil")
+        self.duplicate_button = button("Duplicate", "copy")
+        self.delete_button = button("Delete", "trash", role="danger")
+        self.dry_run_button = button(
+            "Dry run…", "eye", tooltip="Show what would be backed up, without uploading"
+        )
         self.dry_run_button.clicked.connect(self.dry_run_selected)
-        self.run_button = QPushButton("Run now")
+        self.run_button = button("Run now", "play", role="primary")
         self.run_button.setDefault(True)
         self.new_button.clicked.connect(self.new_job)
         self.edit_button.clicked.connect(self.edit_job)
@@ -77,9 +91,10 @@ class JobsPage(QWidget):
         self.run_button.clicked.connect(self.run_selected)
 
         buttons = QHBoxLayout()
-        for button in (self.new_button, self.edit_button, self.duplicate_button,
+        buttons.setSpacing(8)
+        for widget in (self.new_button, self.edit_button, self.duplicate_button,
                        self.delete_button):
-            buttons.addWidget(button)
+            buttons.addWidget(widget)
         buttons.addStretch()
         buttons.addWidget(self.dry_run_button)
         buttons.addWidget(self.run_button)
@@ -87,13 +102,16 @@ class JobsPage(QWidget):
         self.activity = QVBoxLayout()
         self.activity.setContentsMargins(0, 0, 0, 0)
 
-        layout = QVBoxLayout(self)
-        layout.addLayout(page_header("Backup jobs", "getting-started"))
-        layout.addWidget(hint(
-            "A job says what to back up, where to, how long to keep it and when to run."
-        ))
-        layout.addLayout(buttons)
-        layout.addWidget(self.table, 1)
+        self.header = page_header(
+            "Backup jobs", "getting-started",
+            subtitle="What to back up, where to, how long to keep it and when to run.",
+        )
+        card = Card()
+        card.addLayout(buttons)
+        card.addWidget(self.table, 1)
+        layout = page_layout(self)
+        layout.addWidget(self.header)
+        layout.addWidget(card, 1)
         layout.addLayout(self.activity)
 
         state.config_changed.connect(self.refresh)
@@ -125,7 +143,7 @@ class JobsPage(QWidget):
                 item = QTableWidgetItem(value)
                 item.setData(Qt.ItemDataRole.UserRole, job.id)
                 if column == 5 and record:
-                    item.setForeground(STATUS_COLORS[record.status])
+                    item.setForeground(status_color(record.status))
                     item.setToolTip(record.message)
                 self.table.setItem(row, column, item)
             if selected and job.id == selected.id:
@@ -147,9 +165,9 @@ class JobsPage(QWidget):
 
     def _update_buttons(self) -> None:
         job = self.selected_job()
-        for button in (self.edit_button, self.duplicate_button, self.delete_button,
+        for widget in (self.edit_button, self.duplicate_button, self.delete_button,
                        self.dry_run_button):
-            button.setEnabled(job is not None)
+            widget.setEnabled(job is not None)
         self.run_button.setEnabled(job is not None and job.id not in self.state.running_jobs)
 
     # -- editing ----------------------------------------------------------

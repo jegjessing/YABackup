@@ -2,21 +2,30 @@
 
 from __future__ import annotations
 
-from PySide6.QtGui import QIcon
+from PySide6.QtCore import QSize, Qt
+from PySide6.QtGui import QFont, QIcon
 from PySide6.QtWidgets import (
+    QAbstractItemView,
     QApplication,
     QFileDialog,
+    QFrame,
     QHBoxLayout,
+    QHeaderView,
     QLabel,
+    QLayout,
     QLineEdit,
     QListWidget,
     QMessageBox,
     QPushButton,
     QStyle,
+    QTableView,
     QToolButton,
+    QTreeView,
     QVBoxLayout,
     QWidget,
 )
+
+from yabackup.ui import theme
 
 
 def icon(theme_name: str, fallback: QStyle.StandardPixmap) -> QIcon:
@@ -60,8 +69,125 @@ def heading(text: str) -> QLabel:
 def hint(text: str) -> QLabel:
     label = QLabel(text)
     label.setWordWrap(True)
-    label.setStyleSheet("color: palette(placeholder-text);")
+    theme.set_role(label, "muted")
     return label
+
+
+def button(text: str, icon_name: str | None = None, role: str | None = None,
+           tooltip: str = "") -> QPushButton:
+    """A push button with an optional themed icon and role (primary, danger)."""
+    widget = QPushButton(text)
+    if role:
+        theme.set_role(widget, role)
+    if icon_name:
+        colour = {"primary": "on_accent", "danger": "danger"}.get(role or "", "text")
+        widget.setIcon(theme.icon(icon_name, colour))
+        widget.setIconSize(QSize(16, 16))
+    if tooltip:
+        widget.setToolTip(tooltip)
+    return widget
+
+
+class PageHeader(QWidget):
+    """Large page title, a friendly one-line subtitle and an optional '?' guide button."""
+
+    def __init__(self, title: str, subtitle: str = "", guide: str | None = None,
+                 parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setObjectName("PageHeader")
+        self.title = QLabel(title)
+        theme.set_role(self.title, "title")
+        self.title.setAccessibleName(title)
+        self.subtitle = QLabel(subtitle)
+        self.subtitle.setWordWrap(True)
+        theme.set_role(self.subtitle, "muted")
+        self.subtitle.setVisible(bool(subtitle))
+        self.actions = QHBoxLayout()
+        self.actions.setSpacing(8)
+        self.help = None
+        if guide:
+            from yabackup.ui.guides import help_button  # avoids an import cycle
+
+            self.help = help_button(guide, tooltip="Open the guide for this page")
+            self.actions.addWidget(self.help)
+        text = QVBoxLayout()
+        text.setSpacing(2)
+        text.addWidget(self.title)
+        text.addWidget(self.subtitle)
+        row = QHBoxLayout(self)
+        row.setContentsMargins(0, 0, 0, 4)
+        row.addLayout(text, 1)
+        row.addLayout(self.actions)
+
+    def add_action(self, widget: QWidget) -> None:
+        """Add a widget to the right of the title, before the '?' button."""
+        self.actions.insertWidget(max(self.actions.count() - (1 if self.help else 0), 0), widget)
+
+
+class Card(QFrame):
+    """A rounded surface with a border and padding, and an optional title."""
+
+    def __init__(self, title: str = "", parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setObjectName("Card")
+        self.body = QVBoxLayout(self)
+        self.body.setContentsMargins(18, 16, 18, 18)
+        self.body.setSpacing(12)
+        self.title = None
+        if title:
+            self.title = QLabel(title)
+            theme.set_role(self.title, "cardtitle")
+            self.body.addWidget(self.title)
+
+    def addWidget(self, widget: QWidget, stretch: int = 0) -> None:
+        self.body.addWidget(widget, stretch)
+
+    def addLayout(self, layout: QLayout, stretch: int = 0) -> None:
+        self.body.addLayout(layout, stretch)
+
+
+def page_layout(page: QWidget) -> QVBoxLayout:
+    """The standard layout of a page: no outer margin (the window adds it)."""
+    layout = QVBoxLayout(page)
+    layout.setContentsMargins(0, 0, 0, 0)
+    layout.setSpacing(16)
+    return layout
+
+
+def style_table(view: QAbstractItemView, row_height: int = 36) -> None:
+    """Roomy rows, no grid, hover highlight and a muted small-caps header."""
+    view.setAlternatingRowColors(False)
+    view.setMouseTracking(True)  # hover highlight
+    view.setFrameShape(QFrame.Shape.NoFrame)
+    header: QHeaderView | None = None
+    if isinstance(view, QTableView):
+        view.setShowGrid(False)
+        view.setWordWrap(False)  # one line per row; long paths are elided
+        view.verticalHeader().setDefaultSectionSize(row_height)
+        view.verticalHeader().hide()
+        header = view.horizontalHeader()
+    elif isinstance(view, QTreeView):
+        view.setUniformRowHeights(True)
+        header = view.header()
+    if header is not None:
+        header.setHighlightSections(False)
+        header.setDefaultAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+        font = QFont(header.font())
+        font.setCapitalization(QFont.Capitalization.AllUppercase)
+        font.setPointSizeF(max(font.pointSizeF() * 0.85, 8))
+        font.setWeight(QFont.Weight.DemiBold)
+        font.setLetterSpacing(QFont.SpacingType.PercentageSpacing, 106)
+        header.setFont(font)
+        model = view.model()
+        if model is not None:  # item-based views may carry their own header font
+            for section in range(model.columnCount()):
+                model.setHeaderData(section, Qt.Orientation.Horizontal, font,
+                                    Qt.ItemDataRole.FontRole)
+                model.setHeaderData(
+                    section, Qt.Orientation.Horizontal,
+                    int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter),
+                    Qt.ItemDataRole.TextAlignmentRole,
+                )
 
 
 class PathEdit(QWidget):

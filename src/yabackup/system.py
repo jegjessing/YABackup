@@ -61,3 +61,15 @@ def no_window_kwargs() -> dict:
     if IS_WINDOWS:
         return {"creationflags": CREATE_NO_WINDOW}
     return {}
+
+
+def restic_cache_hint() -> str:
+    """Where restic keeps its cache by default, for display.
+
+    restic uses $RESTIC_CACHE_DIR, else Go's os.UserCacheDir() + "restic".
+    """
+    if IS_WINDOWS:
+        return r"%LOCALAPPDATA%\restic"
+    if IS_MACOS:
+        return "~/Library/Caches/restic"
+    return "$XDG_CACHE_HOME/restic or ~/.cache/restic"
