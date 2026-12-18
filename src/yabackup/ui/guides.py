@@ -2,12 +2,11 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import Qt, QUrl
+from PySide6.QtCore import QSize, Qt, QUrl
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
     QComboBox,
     QDialog,
-    QHBoxLayout,
     QLineEdit,
     QListWidget,
     QListWidgetItem,
@@ -19,7 +18,8 @@ from PySide6.QtWidgets import (
 )
 
 from yabackup.guides import LEVELS, Guide, all_guides, guide
-from yabackup.ui.widgets import heading, hint
+from yabackup.ui import theme
+from yabackup.ui.widgets import Card, PageHeader, hint, page_layout
 
 ALL = "All levels"
 LEVEL_MARKS = {"Beginner": "●", "Intermediate": "●●", "Advanced": "●●●", "All levels": "○"}
@@ -118,13 +118,16 @@ class GuidesPage(QWidget):
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.browser = GuideBrowser()
-        layout = QVBoxLayout(self)
-        layout.addWidget(heading("Guides"))
-        layout.addWidget(hint(
-            "Step-by-step help, from your first backup to a ransomware-resistant NAS setup. "
-            "The ? buttons around the app open the guide for that spot."
-        ))
-        layout.addWidget(self.browser, 1)
+        self.header = PageHeader(
+            "Guides",
+            "Step-by-step help, from your first backup to a ransomware-resistant NAS. "
+            "The ? buttons around the app open the guide for that spot.",
+        )
+        card = Card()
+        card.addWidget(self.browser, 1)
+        layout = page_layout(self)
+        layout.addWidget(self.header)
+        layout.addWidget(card, 1)
 
 
 class GuideWindow(QDialog):
@@ -153,8 +156,12 @@ def help_button(slug_or_callable, parent: QWidget | None = None,
                 tooltip: str = "Open the guide for this") -> QToolButton:
     """A '?' button. Pass a slug, or a callable returning one (context dependent)."""
     button = QToolButton(parent)
+    button.setObjectName("HelpButton")
     button.setText("?")
+    button.setIcon(theme.icon("circle-question-mark", "muted"))
+    button.setIconSize(QSize(18, 18))
     button.setToolTip(tooltip)
+    button.setAccessibleName("Help")
     button.setAutoRaise(False)
 
     def clicked() -> None:
@@ -165,10 +172,6 @@ def help_button(slug_or_callable, parent: QWidget | None = None,
     return button
 
 
-def page_header(title: str, slug: str) -> QHBoxLayout:
-    """Page heading with a '?' button on the right."""
-    row = QHBoxLayout()
-    row.addWidget(heading(title))
-    row.addStretch()
-    row.addWidget(help_button(slug, tooltip="Open the guide for this page"))
-    return row
+def page_header(title: str, slug: str, subtitle: str = "") -> PageHeader:
+    """Page header with a '?' button that opens the guide `slug`."""
+    return PageHeader(title, subtitle, guide=slug)

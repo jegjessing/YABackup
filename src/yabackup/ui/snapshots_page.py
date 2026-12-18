@@ -12,9 +12,7 @@ from PySide6.QtWidgets import (
     QHeaderView,
     QLabel,
     QPlainTextEdit,
-    QPushButton,
     QSplitter,
-    QStyle,
     QTableWidget,
     QTableWidgetItem,
     QTreeWidget,
@@ -27,11 +25,19 @@ from shiboken6 import isValid
 from yabackup.format import format_bytes, format_time
 from yabackup.models import Repository
 from yabackup.restic.parser import DiffResult, Node, Snapshot
+from yabackup.ui import theme
 from yabackup.ui.guides import page_header
 from yabackup.ui.progress import ProgressCard
 from yabackup.ui.restore_dialog import RestoreDialog
 from yabackup.ui.state import AppState
-from yabackup.ui.widgets import confirm, show_error
+from yabackup.ui.widgets import (
+    Card,
+    button,
+    confirm,
+    page_layout,
+    show_error,
+    style_table,
+)
 
 PATH_ROLE = Qt.ItemDataRole.UserRole
 LOADED_ROLE = Qt.ItemDataRole.UserRole + 1
@@ -45,25 +51,28 @@ class SnapshotsPage(QWidget):
         self.snapshots: list[Snapshot] = []
         self.current_snapshot: Snapshot | None = None
         self.restore_cards: list[ProgressCard] = []
+        self._folder_icon = theme.icon("folder", "accent_text")
+        self._file_icon = theme.icon("file", "muted")
 
         self.repository = QComboBox()
         self.repository.currentIndexChanged.connect(self._repository_changed)
         self.job_filter = QComboBox()
         self.job_filter.currentIndexChanged.connect(self.refresh)
-        refresh = QPushButton("Refresh")
+        refresh = button("Refresh", "refresh-cw")
         refresh.clicked.connect(self.refresh)
         top = QHBoxLayout()
+        top.setSpacing(8)
         top.addWidget(QLabel("Repository"))
         top.addWidget(self.repository, 1)
+        top.addSpacing(8)
         top.addWidget(QLabel("Job"))
         top.addWidget(self.job_filter, 1)
-        top.addWidget(refresh)
 
         self.table = QTableWidget(0, 5)
         self.table.setHorizontalHeaderLabels(["ID", "Time", "Host", "Paths", "Tags"])
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
-        self.table.verticalHeader().hide()
+        style_table(self.table)
         self.table.itemSelectionChanged.connect(self._selection_changed)
 
         self.tree = QTreeWidget()
@@ -73,11 +82,13 @@ class SnapshotsPage(QWidget):
         header.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
         header.setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
         header.setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
+        style_table(self.tree)
         self.tree.itemExpanded.connect(self._load_children)
         self.tree.itemChanged.connect(self._propagate_check)
         self.tree_label = QLabel("Select a snapshot to browse its files. "
                                  "Tick files or folders to restore only those.")
         self.tree_label.setWordWrap(True)
+        theme.set_role(self.tree_label, "muted")
         right = QWidget()
         right_layout = QVBoxLayout(right)
         right_layout.setContentsMargins(0, 0, 0, 0)
@@ -87,27 +98,36 @@ class SnapshotsPage(QWidget):
         splitter = QSplitter()
         splitter.addWidget(self.table)
         splitter.addWidget(right)
-        splitter.setSizes([520, 480])
+        splitter.setSizes([600, 440])
 
-        self.restore_button = QPushButton("Restore…")
-        self.diff_button = QPushButton("Compare two")
-        self.forget_button = QPushButton("Delete snapshots…")
+        self.restore_button = button("Restore…", "rotate-ccw", role="primary")
+        self.diff_button = button("Compare two", "git-compare")
+        self.forget_button = button("Delete snapshots…", "trash", role="danger")
         self.restore_button.clicked.connect(self.restore)
         self.diff_button.clicked.connect(self.compare)
         self.forget_button.clicked.connect(self.forget)
         self.status = QLabel()
+        theme.set_role(self.status, "muted")
         actions = QHBoxLayout()
+        actions.setSpacing(8)
         actions.addWidget(self.status, 1)
         actions.addWidget(self.diff_button)
         actions.addWidget(self.forget_button)
         actions.addWidget(self.restore_button)
 
         self.activity = QVBoxLayout()
-        layout = QVBoxLayout(self)
-        layout.addLayout(page_header("Snapshots", "restoring"))
-        layout.addLayout(top)
-        layout.addWidget(splitter, 1)
-        layout.addLayout(actions)
+        self.header = page_header(
+            "Snapshots & Restore", "restoring",
+            subtitle="Browse your backups and bring files back.",
+        )
+        self.header.add_action(refresh)
+        card = Card()
+        card.addLayout(top)
+        card.addWidget(splitter, 1)
+        card.addLayout(actions)
+        layout = page_layout(self)
+        layout.addWidget(self.header)
+        layout.addWidget(card, 1)
         layout.addLayout(self.activity)
 
         state.config_changed.connect(self._reload_repositories)
@@ -234,9 +254,7 @@ class SnapshotsPage(QWidget):
         item.setData(0, PATH_ROLE, path)
         item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
         item.setCheckState(0, Qt.CheckState.Unchecked)
-        style = self.style()
-        pixmap = QStyle.StandardPixmap.SP_DirIcon if is_dir else QStyle.StandardPixmap.SP_FileIcon
-        item.setIcon(0, style.standardIcon(pixmap))
+        item.setIcon(0, self._folder_icon if is_dir else self._file_icon)
         if node and not is_dir:
             item.setText(1, format_bytes(node.size))
         if node and node.mtime:

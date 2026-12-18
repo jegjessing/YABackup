@@ -16,12 +16,14 @@ from yabackup.secrets import KeyringSecretStore, SecretError
 
 
 def build_window(secrets=None):
+    from yabackup.ui import theme
     from yabackup.ui.main_window import MainWindow
     from yabackup.ui.state import AppState
 
     state = AppState(
         ConfigStore(), HistoryStore(), secrets or KeyringSecretStore(), SystemdScheduler()
     )
+    theme.apply(state.config.settings.theme)  # style, palette and sheet before any widget
     return MainWindow(state)
 
 

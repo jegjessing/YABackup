@@ -25,6 +25,7 @@ from PySide6.QtWidgets import (
 
 from yabackup.models import BackupJob, RetentionPolicy, Schedule
 from yabackup.scheduler import CALENDAR_PRESETS, SchedulerError, validate_calendar
+from yabackup.ui import theme
 from yabackup.ui.dry_run_dialog import DryRunDialog
 from yabackup.ui.guides import help_button
 from yabackup.ui.retention_preview import RetentionPreviewDialog
@@ -69,7 +70,7 @@ class JobDialog(QDialog):
         tabs.addTab(self._schedule_tab(), "Schedule")
 
         self.error = QLabel()
-        self.error.setStyleSheet("color: #c0392b;")
+        theme.set_role(self.error, "danger")
         self.error.setWordWrap(True)
         buttons = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Save | QDialogButtonBox.StandardButton.Cancel

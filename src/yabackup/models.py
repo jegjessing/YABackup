@@ -114,10 +114,15 @@ class AppSettings:
     notifications: bool = True
     close_to_tray: bool = True
     cache_dir: str = ""
+    theme: str = "system"  # system, light or dark
+    sidebar_collapsed: bool = False
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> AppSettings:
-        return cls(**_known(cls, data))
+        settings = cls(**_known(cls, data))
+        if settings.theme not in ("system", "light", "dark"):
+            settings.theme = "system"
+        return settings
 
 
 def to_dict(obj: Any) -> dict[str, Any]:
