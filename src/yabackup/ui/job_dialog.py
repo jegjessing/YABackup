@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import copy
+from datetime import datetime
 
+from PySide6.QtCore import QTime
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -19,12 +21,21 @@ from PySide6.QtWidgets import (
     QPushButton,
     QSpinBox,
     QTabWidget,
+    QTimeEdit,
     QVBoxLayout,
     QWidget,
 )
 
-from yabackup.models import BackupJob, RetentionPolicy, Schedule
-from yabackup.scheduler import CALENDAR_PRESETS, SchedulerError, validate_calendar
+from yabackup.models import (
+    HOUR_INTERVALS,
+    MAX_DAY_OF_MONTH,
+    WEEKDAY_NAMES,
+    BackupJob,
+    Frequency,
+    RetentionPolicy,
+    Schedule,
+)
+from yabackup.scheduler import SchedulerError, calendar, validate_calendar
 from yabackup.ui.dry_run_dialog import DryRunDialog
 from yabackup.ui.guides import help_button
 from yabackup.ui.retention_preview import RetentionPreviewDialog
@@ -39,7 +50,14 @@ DEFAULT_EXCLUDES = [
     "*.tmp",
     "*.swp",
 ]
-CUSTOM_PRESET = "Custom…"
+FREQUENCY_LABELS = {
+    Frequency.HOURLY: "Every hour",
+    Frequency.EVERY_N_HOURS: "Every few hours",
+    Frequency.DAILY: "Daily",
+    Frequency.WEEKLY: "Weekly",
+    Frequency.MONTHLY: "Monthly",
+    Frequency.CUSTOM: "Custom (systemd OnCalendar)",
+}
 TAB_GUIDES = ["getting-started", "exclusions", "retention", "scheduling"]
 
 
@@ -187,49 +205,142 @@ class JobDialog(QDialog):
 
     def _schedule_tab(self) -> QWidget:
         schedule = self.job.schedule
+        scheduler = self.state.scheduler
         page = QWidget()
         form = QFormLayout(page)
+        self.schedule_form = form
         self.schedule_enabled = QCheckBox("Run this job automatically")
         self.schedule_enabled.setChecked(schedule.enabled)
-        self.preset = QComboBox()
-        self.preset.addItems([*CALENDAR_PRESETS.keys(), CUSTOM_PRESET])
+
+        self.frequency = QComboBox()
+        for frequency, label in FREQUENCY_LABELS.items():
+            if frequency == Frequency.CUSTOM and not (
+                scheduler.supports_custom or schedule.frequency == Frequency.CUSTOM
+            ):
+                continue
+            self.frequency.addItem(label, frequency)
+        self.frequency.setCurrentIndex(max(0, self.frequency.findData(schedule.frequency)))
+
+        self.time_edit = QTimeEdit(QTime(schedule.hour, schedule.minute))
+        self.time_edit.setDisplayFormat("HH:mm")
+        self.minute = QSpinBox()
+        self.minute.setRange(0, 59)
+        self.minute.setValue(schedule.minute)
+        self.minute.setSuffix(" min past the hour")
+        self.interval = QComboBox()
+        for hours in HOUR_INTERVALS:
+            self.interval.addItem(f"{hours} hours", hours)
+        self.interval.setCurrentIndex(max(0, self.interval.findData(schedule.interval_hours)))
+        self.weekdays = QWidget()
+        weekday_row = QHBoxLayout(self.weekdays)
+        weekday_row.setContentsMargins(0, 0, 0, 0)
+        self.weekday_boxes: list[QCheckBox] = []
+        for index, name in enumerate(WEEKDAY_NAMES):
+            box = QCheckBox(name)
+            box.setChecked(index in schedule.weekdays)
+            box.toggled.connect(self._update_schedule)
+            self.weekday_boxes.append(box)
+            weekday_row.addWidget(box)
+        weekday_row.addStretch()
+        self.day_of_month = QSpinBox()
+        self.day_of_month.setRange(1, MAX_DAY_OF_MONTH)
+        self.day_of_month.setValue(min(max(schedule.day_of_month, 1), MAX_DAY_OF_MONTH))
+        self.day_of_month.setToolTip("1–28, so the job runs in every month")
         self.calendar = QLineEdit(schedule.on_calendar)
         self.calendar.setPlaceholderText("systemd OnCalendar expression, e.g. *-*-* 02:00:00")
-        match = next((k for k, v in CALENDAR_PRESETS.items() if v == schedule.on_calendar), None)
-        self.preset.setCurrentText(match or CUSTOM_PRESET)
-        self.preset.currentTextChanged.connect(self._preset_changed)
-        self.calendar.textChanged.connect(self._validate_calendar)
+
+        for signal in (self.frequency.currentIndexChanged, self.time_edit.timeChanged,
+                       self.minute.valueChanged, self.interval.currentIndexChanged,
+                       self.day_of_month.valueChanged, self.calendar.textChanged):
+            signal.connect(self._update_schedule)
+
         self.persistent = QCheckBox("Catch up on missed runs (e.g. computer was off)")
         self.persistent.setChecked(schedule.persistent)
         self.random_delay = QSpinBox()
         self.random_delay.setRange(0, 720)
         self.random_delay.setSuffix(" min")
         self.random_delay.setValue(schedule.randomized_delay_minutes)
+        self.random_delay.setToolTip(
+            "Start up to this many minutes later, at random, so jobs don't all start "
+            "at the same moment."
+        )
         self.next_run = QLabel()
+
         form.addRow("", self.schedule_enabled)
-        form.addRow("When", self.preset)
+        form.addRow("How often", self.frequency)
+        form.addRow("Every", self.interval)
+        form.addRow("On", self.weekdays)
+        form.addRow("Day of month", self.day_of_month)
+        form.addRow("At", self.time_edit)
+        form.addRow("At", self.minute)
         form.addRow("Expression", self.calendar)
         form.addRow("Next run", self.next_run)
         form.addRow("Random delay up to", self.random_delay)
         form.addRow("", self.persistent)
-        if not self.state.scheduler.available:
-            form.addRow(hint("systemd was not found: schedules are saved but not installed."))
+        if not scheduler.available:
+            form.addRow(hint(
+                f"The scheduler ({scheduler.backend_name}) was not found: schedules are "
+                "saved but not installed."
+            ))
         else:
             form.addRow(hint(
-                "Scheduled jobs run as systemd user timers, even when YABackup is closed."
+                f"Scheduled jobs run as {scheduler.backend_name} while you are logged in, "
+                "even when YABackup is closed."
             ))
-        self._validate_calendar()
+        self._update_schedule()
         return page
 
-    def _preset_changed(self, text: str) -> None:
-        if text in CALENDAR_PRESETS:
-            self.calendar.setText(CALENDAR_PRESETS[text])
+    def _schedule(self) -> Schedule:
+        """The schedule as currently entered."""
+        frequency = Frequency(self.frequency.currentData())
+        if frequency == Frequency.HOURLY:
+            time = f"00:{self.minute.value():02d}"
+        else:
+            time = self.time_edit.time().toString("HH:mm")
+        return Schedule(
+            enabled=self.schedule_enabled.isChecked(),
+            frequency=frequency,
+            time=time,
+            interval_hours=int(self.interval.currentData()),
+            weekdays=[i for i, box in enumerate(self.weekday_boxes) if box.isChecked()],
+            day_of_month=self.day_of_month.value(),
+            on_calendar=self.calendar.text().strip() if frequency == Frequency.CUSTOM else "",
+            persistent=self.persistent.isChecked(),
+            randomized_delay_minutes=self.random_delay.value(),
+        )
 
-    def _validate_calendar(self) -> bool:
-        try:
-            next_run = validate_calendar(self.calendar.text())
-        except SchedulerError as exc:
-            self.next_run.setText(f"<span style='color:#c0392b'>{exc}</span>")
+    def _update_schedule(self) -> None:
+        frequency = Frequency(self.frequency.currentData())
+        visible = {
+            self.interval: frequency == Frequency.EVERY_N_HOURS,
+            self.weekdays: frequency == Frequency.WEEKLY,
+            self.day_of_month: frequency == Frequency.MONTHLY,
+            self.time_edit: frequency not in (Frequency.HOURLY, Frequency.CUSTOM),
+            self.minute: frequency == Frequency.HOURLY,
+            self.calendar: frequency == Frequency.CUSTOM,
+        }
+        for widget, show in visible.items():
+            row, _role = self.schedule_form.getWidgetPosition(widget)
+            self.schedule_form.setRowVisible(row, show)
+        self.time_edit.setToolTip(
+            "The first run of the day; then every interval"
+            if frequency == Frequency.EVERY_N_HOURS else ""
+        )
+        self._validate_schedule()
+
+    def _validate_schedule(self) -> bool:
+        schedule = self._schedule()
+        problem = calendar.validate(schedule)
+        next_run = ""
+        if not problem and schedule.frequency == Frequency.CUSTOM:
+            try:
+                next_run = validate_calendar(schedule.on_calendar)
+            except SchedulerError as exc:
+                problem = str(exc)
+        elif not problem:
+            next_run = calendar.format_next(calendar.next_run(schedule, datetime.now()))
+        if problem:
+            self.next_run.setText(f"<span style='color:#c0392b'>{problem}</span>")
             return False
         self.next_run.setText(next_run or "–")
         return True
@@ -260,12 +371,7 @@ class JobDialog(QDialog):
         job.one_file_system = self.one_file_system.isChecked()
         job.exclude_larger_than = self.exclude_larger.text().strip()
         job.retention = self._retention()
-        job.schedule = Schedule(
-            enabled=self.schedule_enabled.isChecked(),
-            on_calendar=self.calendar.text().strip(),
-            persistent=self.persistent.isChecked(),
-            randomized_delay_minutes=self.random_delay.value(),
-        )
+        job.schedule = self._schedule()
         return job
 
     def _validate(self) -> str:
@@ -278,8 +384,8 @@ class JobDialog(QDialog):
         retention = self._retention()
         if retention.enabled and not retention.has_rules:
             return "Retention is enabled but keeps nothing. Set at least one rule."
-        if self.schedule_enabled.isChecked() and not self._validate_calendar():
-            return "The schedule expression is not valid."
+        if self.schedule_enabled.isChecked() and not self._validate_schedule():
+            return "The schedule is not valid (see the Schedule tab)."
         return ""
 
     def accept(self) -> None:

@@ -4,17 +4,25 @@ from __future__ import annotations
 
 import bz2
 import hashlib
+import io
 import json
 import os
 import platform
 import re
-import sys
 import urllib.request
+import zipfile
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from yabackup.restic.process import ResticNotFound, find_restic, restic_version
+from yabackup import system
+from yabackup.restic.process import (
+    ResticNotFound,
+    default_install_dir,
+    find_restic,
+    restic_executable_name,
+    restic_version,
+)
 
 MIN_VERSION = (0, 17, 0)
 RELEASE_API = "https://api.github.com/repos/restic/restic/releases/latest"
@@ -28,6 +36,7 @@ _ARCHITECTURES = {
     "armv7l": "arm",
     "i686": "386",
     "i386": "386",
+    "x86": "386",
 }
 
 Fetch = Callable[[str], bytes]
@@ -76,22 +85,25 @@ def _short(exc: Exception) -> str:
     return "" if isinstance(exc, ResticNotFound) else str(exc)
 
 
-def default_install_dir() -> Path:
-    return Path.home() / ".local" / "bin"
+def install_path() -> Path:
+    """The file 'Download and install' writes."""
+    return default_install_dir() / restic_executable_name()
 
 
 def release_asset_suffix() -> str:
-    """e.g. 'linux_amd64.bz2' for this machine."""
-    if sys.platform.startswith("linux"):
-        system = "linux"
-    elif sys.platform == "darwin":
-        system = "darwin"
+    """e.g. 'linux_amd64.bz2' or 'windows_amd64.zip' for this machine."""
+    if system.IS_LINUX:
+        name, extension = "linux", "bz2"
+    elif system.IS_MACOS:
+        name, extension = "darwin", "bz2"
+    elif system.IS_WINDOWS:
+        name, extension = "windows", "zip"
     else:
-        raise InstallError("Automatic download is only supported on Linux and macOS.")
+        raise InstallError("Automatic download is only supported on Linux, macOS and Windows.")
     arch = _ARCHITECTURES.get(platform.machine().lower())
     if not arch:
         raise InstallError(f"Unsupported CPU architecture: {platform.machine()}")
-    return f"{system}_{arch}.bz2"
+    return f"{name}_{arch}.{extension}"
 
 
 def can_download() -> bool:
@@ -125,18 +137,33 @@ def download_restic(install_dir: Path | None = None, fetch: Fetch = _http_fetch)
     archive = fetch(assets[name])
     if hashlib.sha256(archive).hexdigest() != expected:
         raise InstallError("Checksum mismatch: the download is corrupt or was tampered with.")
-    try:
-        binary = bz2.decompress(archive)
-    except OSError as exc:
-        raise InstallError(f"Could not unpack {name}: {exc}") from exc
+    binary = _unpack(name, archive)
 
     install_dir.mkdir(parents=True, exist_ok=True)
-    target = install_dir / "restic"
+    target = install_dir / restic_executable_name()
     temporary = install_dir / ".restic.download"
     temporary.write_bytes(binary)
     temporary.chmod(0o755)
     os.replace(temporary, target)
     return target
+
+
+def _unpack(name: str, archive: bytes) -> bytes:
+    """The restic binary from a release asset (.bz2, or .zip on Windows).
+
+    The Windows .zip holds a single restic_<version>_windows_<arch>.exe.
+    """
+    try:
+        if name.endswith(".zip"):
+            with zipfile.ZipFile(io.BytesIO(archive)) as bundle:
+                executables = [n for n in bundle.namelist()
+                               if n.startswith("restic") and n.endswith(".exe") and "/" not in n]
+                if len(executables) != 1:
+                    raise InstallError(f"{name} does not contain exactly one restic .exe.")
+                return bundle.read(executables[0])
+        return bz2.decompress(archive)
+    except (OSError, zipfile.BadZipFile) as exc:
+        raise InstallError(f"Could not unpack {name}: {exc}") from exc
 
 
 def _expected_checksum(sums: str, name: str) -> str:

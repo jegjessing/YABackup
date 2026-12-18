@@ -14,7 +14,8 @@ boot media) is out of scope.
   and anything rclone supports. You can create a new repository or connect to
   an existing one, and test the connection before saving.
 - **Secrets:** the repository password and cloud keys go in the system keyring
-  (Secret Service / KWallet), never in the config file.
+  (Secret Service / KWallet on Linux, Keychain on macOS, Credential Manager on
+  Windows), never in the config file.
 - **Options:** compression level (auto, max, off) and upload and download
   speed limits for each repository.
 - **Backup jobs:** sources, exclude patterns, skipping cache folders,
@@ -25,8 +26,11 @@ boot media) is out of scope.
 - **Retention:** keep last / hourly / daily / weekly / monthly / yearly / within,
   applied per job (it never touches another job's snapshots), with optional
   prune and a dry-run preview of what would be removed.
-- **Scheduling:** systemd user timers, so backups run even when the GUI is
-  closed. Missed runs catch up, and you can add a random delay.
+- **Scheduling:** hourly, every few hours, daily, weekly (chosen days) or
+  monthly, installed in the system's own scheduler (systemd user timers on
+  Linux, launchd agents on macOS, Task Scheduler on Windows), so backups run
+  even when the GUI is closed. Missed runs catch up, and you can add a random
+  delay. On Linux a custom systemd OnCalendar expression is also possible.
 - **Snapshots:** list and filter by job, browse files lazily, compare two
   snapshots, and delete snapshots.
 - **Restore:** single files, folders or a whole snapshot, to the original
@@ -59,13 +63,21 @@ that every link and every guide name used in the code exists.
 
 ## Requirements
 
+- Linux, macOS or Windows 10/11.
 - Python 3.11+
 - restic 0.17 or newer. On startup YABackup checks for it. If restic is
   missing or too old, YABackup offers to download the official release from
   GitHub, check it against the release's SHA256SUMS file and install it to
-  `~/.local/bin/restic`. Note that Ubuntu 24.04's `apt install restic` gives
+  `~/.local/bin/restic` (Linux, macOS) or
+  `%LOCALAPPDATA%\Programs\restic\restic.exe` (Windows). Note that Ubuntu 24.04's `apt install restic` gives
   0.16, which is too old. You can also point to your own binary in *Settings*.
-- A keyring service (provided by KDE and GNOME).
+- A keyring: on Linux a Secret Service provider or KWallet (KDE and GNOME
+  include one); macOS and Windows have one built in.
+- macOS: to back up protected folders (Documents, Desktop, Mail, ...), give
+  YABackup *Full Disk Access* in System Settings → Privacy & Security.
+- Windows: files kept open by other programs may be skipped; YABackup does
+  not use Volume Shadow Copy (`--use-fs-snapshot`), as that needs
+  administrator rights.
 
 ## Run from source
 
@@ -142,16 +154,20 @@ push a `v*` tag: then the zips are also attached to a draft GitHub release.
 The integration and GUI tests use a real restic binary. They are skipped if
 restic is not found. To point them at a specific binary, set
 `YABACKUP_TEST_RESTIC=/path/to/restic`. The tests never touch your real
-config, keyring or systemd units.
+config, keyring, systemd units or LaunchAgents.
 
 ## Where things live
 
-| What | Where |
-| --- | --- |
-| Config (repos, jobs, settings) | `~/.config/yabackup/config.json` |
-| Run history | `~/.local/share/yabackup/history.jsonl` |
-| Scheduled timers | `~/.config/systemd/user/yabackup-<job id>.{service,timer}` |
-| Passwords and keys | system keyring, service `yabackup` |
+| What | Linux | macOS | Windows |
+| --- | --- | --- | --- |
+| Config (repos, jobs, settings) | `~/.config/yabackup/config.json` | `~/Library/Application Support/YABackup/config.json` | `%APPDATA%\YABackup\config.json` |
+| Run history and log | `~/.local/share/yabackup/` | `~/Library/Application Support/YABackup/` | `%LOCALAPPDATA%\YABackup\` |
+| Schedules | `~/.config/systemd/user/yabackup-<job id>.{service,timer}` | `~/Library/LaunchAgents/com.yabackup.job.<job id>.plist` | Task Scheduler, `\YABackup\<job id>` |
+| Start on login | `~/.config/autostart/yabackup.desktop` | `~/Library/LaunchAgents/com.yabackup.app.plist` | `HKCU\...\CurrentVersion\Run`, value `YABackup` |
+| Passwords and keys | system keyring, service `yabackup` | login Keychain | Credential Manager |
+
+`YABACKUP_CONFIG_DIR` and `YABACKUP_DATA_DIR` override the config and data
+folders.
 
 ## Layout
 
@@ -159,7 +175,8 @@ config, keyring or systemd units.
 src/yabackup/
   restic/      engine: backends, command builder, JSON parser, process runner, client
   jobs.py      one backup run: backup, then retention, then check, then history
-  scheduler.py systemd user timers
+  scheduler/   systemd timers, launchd agents, Task Scheduler (one interface)
+  system.py    platform checks, how to start YABackup itself, bundled restic
   config.py, history.py, secrets.py, models.py
   ui/          PySide6 pages, dialogs, background tasks
 ```

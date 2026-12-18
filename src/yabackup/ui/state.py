@@ -11,7 +11,7 @@ from yabackup.models import BackupJob, Repository
 from yabackup.restic.client import ResticClient
 from yabackup.restic.installer import ResticStatus, check_restic
 from yabackup.restic.process import find_restic
-from yabackup.scheduler import SystemdScheduler
+from yabackup.scheduler import Scheduler
 from yabackup.secrets import SecretStore
 from yabackup.ui.tasks import Task, TaskRunner
 
@@ -28,7 +28,7 @@ class AppState(QObject):
         store: ConfigStore,
         history: HistoryStore,
         secrets: SecretStore,
-        scheduler: SystemdScheduler,
+        scheduler: Scheduler,
         parent: QObject | None = None,
     ) -> None:
         super().__init__(parent)

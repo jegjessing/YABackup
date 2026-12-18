@@ -1,4 +1,4 @@
-"""Log file for troubleshooting: ~/.local/share/yabackup/yabackup.log.
+"""Log file for troubleshooting: yabackup.log in the data folder (paths.data_dir()).
 
 Only command lines, exit codes and restic's error output are logged. Passwords
 and keys are passed to restic in the environment, which is never logged.

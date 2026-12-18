@@ -1,11 +1,11 @@
 """GUI tests (offscreen) with pytest-qt."""
 
 import pytest
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QTime
 
 from yabackup.config import ConfigStore
 from yabackup.history import HistoryStore, RunStatus
-from yabackup.models import BackupJob, Repository
+from yabackup.models import BackupJob, Frequency, Repository
 from yabackup.restic.backends import BackendKind
 from yabackup.scheduler import SystemdScheduler
 from yabackup.secrets import PASSWORD_FIELD
@@ -99,14 +99,15 @@ def test_job_dialog_validation_and_result(qtbot, state):
     assert "keeps nothing" in dialog._validate()
     dialog.keep_spins["keep_daily"].setValue(7)
     dialog.schedule_enabled.setChecked(True)
-    dialog.preset.setCurrentText("Daily at 02:00")
+    dialog.frequency.setCurrentIndex(dialog.frequency.findData(Frequency.DAILY))
+    dialog.time_edit.setTime(QTime(2, 0))
     assert dialog._validate() == ""
 
     job = dialog.result_job()
     assert job.repository_id == repo.id
     assert job.sources == ["/home/me"]
     assert job.retention.keep_daily == 7 and job.retention.enabled
-    assert job.schedule.on_calendar == "*-*-* 02:00:00"
+    assert job.schedule.frequency == Frequency.DAILY and job.schedule.time == "02:00"
 
 
 def test_full_backup_and_browse_through_gui(qtbot, state, restic_binary, tmp_path,
@@ -266,3 +267,56 @@ def test_minimized_start_keeps_window_hidden_only_with_tray(qtbot, state):
     window.tray = None
     show_initial_window(window, minimized=True)
     assert window.isVisible()
+
+
+def test_job_dialog_structured_schedule(qtbot, state):
+    repo = Repository("Disk", settings={"path": "/mnt/a"})
+    state.save_repository(repo)
+    job = BackupJob("Home", repo.id, sources=["/home/me"])
+    job.schedule.enabled = True
+    job.schedule.frequency = Frequency.WEEKLY
+    job.schedule.weekdays = [0, 3]
+    job.schedule.time = "03:00"
+    dialog = JobDialog(state, job)
+    qtbot.addWidget(dialog)
+    assert [b.isChecked() for b in dialog.weekday_boxes] == [True, False, False, True,
+                                                            False, False, False]
+    assert dialog._validate() == ""
+    for box in dialog.weekday_boxes:
+        box.setChecked(False)
+    assert "not valid" in dialog._validate()
+    assert "at least one day" in dialog.next_run.text()
+
+    dialog.frequency.setCurrentIndex(dialog.frequency.findData(Frequency.HOURLY))
+    dialog.minute.setValue(15)
+    result = dialog.result_job().schedule
+    assert (result.frequency, result.time) == (Frequency.HOURLY, "00:15")
+    form = dialog.schedule_form
+    assert form.isRowVisible(dialog.minute) and not form.isRowVisible(dialog.time_edit)
+
+
+def test_custom_frequency_offered_only_with_systemd(qtbot, state):
+    from yabackup.scheduler import LaunchdScheduler
+
+    state.save_repository(Repository("Disk", settings={"path": "/mnt/a"}))
+    dialog = JobDialog(state)
+    qtbot.addWidget(dialog)
+    assert dialog.frequency.findData(Frequency.CUSTOM) >= 0
+    state.scheduler = LaunchdScheduler(dry_run=True)
+    dialog = JobDialog(state)
+    qtbot.addWidget(dialog)
+    assert dialog.frequency.findData(Frequency.CUSTOM) == -1
+
+
+def test_jobs_page_schedule_column(qtbot, state):
+    repo = Repository("Disk", settings={"path": "/mnt/a"})
+    state.save_repository(repo)
+    job = BackupJob("Home", repo.id, sources=["/home/me"])
+    job.schedule.enabled = True
+    job.schedule.frequency = Frequency.WEEKLY
+    job.schedule.weekdays = [0, 3]
+    job.schedule.time = "03:00"
+    state.save_job(job)
+    window = MainWindow(state)
+    qtbot.addWidget(window)
+    assert window.jobs_page.table.item(0, 3).text() == "Mon, Thu at 03:00"

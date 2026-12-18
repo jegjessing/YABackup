@@ -18,8 +18,8 @@ from PySide6.QtWidgets import (
 from yabackup.restic.installer import (
     ResticStatus,
     can_download,
-    default_install_dir,
     download_restic,
+    install_path,
 )
 from yabackup.ui.state import AppState
 
@@ -88,7 +88,7 @@ class ResticSetupDialog(QDialog):
         if can_download():
             text = (
                 "Download the latest official release from GitHub, check its SHA-256 "
-                f"checksum and install it to {default_install_dir() / 'restic'}."
+                f"checksum and install it to {install_path()}."
             )
         else:
             self.download_button.hide()
