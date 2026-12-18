@@ -80,6 +80,59 @@ python3 -m venv .venv
 To add YABackup to your application menu, copy `packaging/yabackup.desktop`
 to `~/.local/share/applications/` and make sure `yabackup` is on your `PATH`.
 
+## Build a self-contained installer
+
+`packaging/build.py` builds a zip that needs nothing else installed: the app,
+Python, Qt and restic are all inside. It builds for the OS and CPU it runs
+on (PyInstaller cannot cross-compile), so build each platform on that
+platform, or let GitHub Actions do it (below).
+
+```bash
+python3 -m venv .venv
+.venv/bin/pip install -e '.[dev]' pyinstaller
+.venv/bin/python packaging/build.py                     # bundles restic 0.20.0
+.venv/bin/python packaging/build.py --restic-version 0.20.0
+.venv/bin/python packaging/build.py --restic-binary /path/to/restic
+```
+
+On Windows use `.venv\Scripts\python packaging\build.py`.
+
+The script:
+
+1. downloads the official restic release for this platform, checks it
+   against the release's `SHA256SUMS` and caches it in `build/restic-cache/`;
+2. renders the icons from `packaging/icons/yabackup.svg` with Qt (PNGs, plus
+   `.icns` on macOS and `.ico` on Windows);
+3. runs PyInstaller with `packaging/yabackup.spec` (one folder, windowed; a
+   `YABackup.app` bundle on macOS). restic goes to `restic/restic[.exe]`
+   inside the bundle, and all `yabackup` package data (guides, icons) is
+   collected;
+4. writes `dist/YABackup-<version>-<os>-<arch>.zip` (and a `.sha256` file)
+   and prints its SHA256.
+
+The zip holds the app, `INSTALL.txt`, the licences of YABackup and restic,
+and install and uninstall scripts. They install for the current user only,
+without admin rights, and never touch settings, history, keyring passwords
+or backups:
+
+| OS | Install | Goes to |
+| --- | --- | --- |
+| Linux | `./install.sh` | `~/.local/opt/yabackup`, `~/.local/bin/yabackup`, menu entry and icons in `~/.local/share` |
+| macOS | double-click `install.command` | `~/Applications/YABackup.app` |
+| Windows | double-click `install.cmd` | `%LOCALAPPDATA%\Programs\YABackup`, Start Menu (and optional desktop) shortcut |
+
+The macOS app is only ad-hoc signed, so the first launch needs *Open Anyway*
+in System Settings > Privacy & Security; `INSTALL.txt` explains this.
+
+### In GitHub Actions
+
+`.github/workflows/build.yml` builds Linux x86_64, macOS arm64, macOS x86_64
+and Windows x86_64, smoke tests each zip (bundled restic, `list-jobs`, the GUI
+starting offscreen, and on Linux and Windows the install and uninstall
+scripts) and uploads the zips as artifacts. Start it by hand (Actions > Build
+installers > Run workflow, or `gh workflow run build.yml --ref <branch>`), or
+push a `v*` tag: then the zips are also attached to a draft GitHub release.
+
 ## Tests
 
 ```bash

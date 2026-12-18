@@ -1,0 +1,26 @@
+YABackup @VERSION@ for Linux
+============================
+
+Everything is included: YABackup, Python, Qt and restic @RESTIC_VERSION@.
+You need no admin rights and nothing else installed, only a keyring service
+for the passwords (GNOME Keyring or KWallet; most desktops have one).
+
+Install
+-------
+1. Unpack this zip.
+2. In a terminal, in the unpacked folder, run:
+
+       ./install.sh
+
+   This copies YABackup to ~/.local/opt/yabackup, adds the command
+   ~/.local/bin/yabackup and a "YABackup" entry in your application menu.
+
+Update: install the new version the same way; it replaces the old one.
+
+Uninstall
+---------
+Run ./uninstall.sh (from this folder, or ~/.local/opt/yabackup/uninstall.sh).
+It removes the program, the menu entry and YABackup's scheduled timers.
+Your settings, backup history, keyring passwords and backups are kept.
+
+Licences: LICENSE.txt (YABackup, MIT) and LICENSE-restic.txt (restic, BSD-2-Clause).

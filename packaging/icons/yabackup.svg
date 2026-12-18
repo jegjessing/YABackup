@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- YABackup app icon: a shield holding a circular "backup" arrow. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2F80ED"/>
+      <stop offset="1" stop-color="#1A4FA8"/>
+    </linearGradient>
+    <linearGradient id="shield" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#E3ECFA"/>
+    </linearGradient>
+  </defs>
+  <!-- rounded square, inset like the macOS icon grid -->
+  <rect x="100" y="100" width="824" height="824" rx="184" fill="url(#bg)"/>
+  <!-- shield -->
+  <path d="M512 214 L752 302 V500 C752 650 650 760 512 820 C374 760 272 650 272 500 V302 Z"
+        fill="url(#shield)"/>
+  <!-- circular arrow: a 300-degree arc with an arrow head -->
+  <g fill="none" stroke="#1F5FC4" stroke-width="56" stroke-linecap="round">
+    <path d="M634 476 A130 130 0 1 1 501 390"/>
+  </g>
+  <path d="M497 336 L584 382 L505 444 Z" fill="#1F5FC4" stroke="#1F5FC4" stroke-width="14" stroke-linejoin="round"/>
+</svg>

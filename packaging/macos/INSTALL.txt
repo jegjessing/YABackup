@@ -1,0 +1,45 @@
+YABackup @VERSION@ for macOS
+============================
+
+Everything is included: YABackup, Python, Qt and restic @RESTIC_VERSION@.
+You need no admin rights and nothing else installed. macOS 14 or newer.
+
+Install
+-------
+Double-click install.command. It copies YABackup.app to the Applications
+folder in your home folder (~/Applications) and opens it.
+
+(Or drag YABackup.app into Applications yourself.)
+
+If macOS refuses to open install.command, right-click it, choose Open, then
+Open again.
+
+First launch
+------------
+YABackup is not notarized by Apple, so the first time macOS says it "cannot
+verify" the app. To open it anyway:
+
+  1. Click Done (not Move to Bin).
+  2. Open System Settings > Privacy & Security, scroll down to
+     "YABackup was blocked..." and click Open Anyway. Confirm with your
+     password or Touch ID.
+
+On older macOS versions, right-clicking YABackup.app and choosing Open also
+works. You only do this once.
+
+Protected folders
+-----------------
+To back up folders macOS protects (Desktop, Documents, Mail, Photos, other
+users...), give YABackup Full Disk Access: System Settings > Privacy &
+Security > Full Disk Access, click +, and choose YABackup in Applications.
+Without it those files are skipped with "operation not permitted".
+
+Update: install the new version the same way; it replaces the old one.
+
+Uninstall
+---------
+Double-click uninstall.command. It removes YABackup.app and YABackup's
+scheduled backups (LaunchAgents com.yabackup.*). Your settings, backup
+history, Keychain passwords and backups are kept.
+
+Licences: LICENSE.txt (YABackup, MIT) and LICENSE-restic.txt (restic, BSD-2-Clause).
