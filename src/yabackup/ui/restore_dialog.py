@@ -20,6 +20,7 @@ from PySide6.QtWidgets import (
 
 from yabackup.restic.client import ORIGINAL_LOCATION, RestoreRequest
 from yabackup.restic.parser import Snapshot
+from yabackup.ui import theme
 from yabackup.ui.guides import help_button
 from yabackup.ui.widgets import PathEdit, hint
 
@@ -61,7 +62,7 @@ class RestoreDialog(QDialog):
         self.verify = QCheckBox("Verify restored files afterwards")
         self.dry_run = QCheckBox("Dry run (show what would happen, change nothing)")
         self.warning = QLabel()
-        self.warning.setStyleSheet("color: #c0392b;")
+        theme.set_role(self.warning, "danger")
         self.warning.setWordWrap(True)
 
         form = QFormLayout()

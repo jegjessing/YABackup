@@ -24,6 +24,7 @@ from yabackup.models import Compression, Repository
 from yabackup.restic.backends import BACKENDS, BackendKind, backend_spec, missing_fields
 from yabackup.restic.client import ResticClient
 from yabackup.secrets import PASSWORD_FIELD, SecretStore
+from yabackup.ui import theme
 from yabackup.ui.guides import help_button
 from yabackup.ui.state import AppState
 from yabackup.ui.widgets import PathEdit, hint
@@ -305,8 +306,7 @@ class RepositoryDialog(QDialog):
             )
 
     def _set_status(self, text: str, ok: bool | None) -> None:
-        color = {True: "green", False: "#c0392b", None: "#b9770e"}[ok]
-        self.status.setStyleSheet(f"color: {color};")
+        theme.set_role(self.status, {True: "success", False: "danger", None: "warning"}[ok])
         self.status.setText(text)
 
     def accept(self) -> None:

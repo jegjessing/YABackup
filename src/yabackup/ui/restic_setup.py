@@ -21,6 +21,7 @@ from yabackup.restic.installer import (
     download_restic,
     install_path,
 )
+from yabackup.ui import theme
 from yabackup.ui.state import AppState
 
 EXPLANATION = (
@@ -36,15 +37,14 @@ class ResticBanner(QFrame):
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
-        self.setStyleSheet(
-            "ResticBanner { background: #fdecea; border: 1px solid #e0b4b4; border-radius: 4px; }"
-            "QLabel { color: #8a1c1c; }"
-        )
+        theme.set_role(self, "banner-danger")
         self.label = QLabel()
         self.label.setWordWrap(True)
         button = QPushButton("Fix…")
+        theme.set_role(button, "primary")
         button.clicked.connect(self.fix_requested.emit)
         layout = QHBoxLayout(self)
+        layout.setContentsMargins(14, 10, 10, 10)
         layout.addWidget(self.label, 1)
         layout.addWidget(button)
         self.hide()
@@ -126,5 +126,5 @@ class ResticSetupDialog(QDialog):
     def _failed(self, message: str) -> None:
         self.progress.hide()
         self.download_button.setEnabled(True)
-        self.result_label.setStyleSheet("color: #c0392b;")
+        theme.set_role(self.result_label, "danger")
         self.result_label.setText(f"Download failed: {message}")

@@ -2,12 +2,11 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import QSize, Qt
+from PySide6.QtCore import Qt
 from PySide6.QtGui import QAction, QCloseEvent, QIcon
 from PySide6.QtWidgets import (
+    QFrame,
     QHBoxLayout,
-    QListWidget,
-    QListWidgetItem,
     QMainWindow,
     QMenu,
     QStackedWidget,
@@ -21,16 +20,19 @@ from yabackup import APP_NAME
 from yabackup.history import RunRecord, RunStatus
 from yabackup.notify import describe
 from yabackup.restic.parser import Progress
+from yabackup.ui import theme
 from yabackup.ui.guides import GuidesPage
 from yabackup.ui.history_page import HistoryPage
 from yabackup.ui.jobs_page import JobsPage
+from yabackup.ui.overview_page import OverviewPage
 from yabackup.ui.repositories_page import RepositoriesPage
 from yabackup.ui.restic_setup import ResticBanner, ResticSetupDialog
 from yabackup.ui.settings_page import SettingsPage
+from yabackup.ui.shell import Sidebar, StatusLine
 from yabackup.ui.snapshots_page import SnapshotsPage
 from yabackup.ui.state import AppState
 from yabackup.ui.tray_spinner import TraySpinner
-from yabackup.ui.widgets import confirm, icon
+from yabackup.ui.widgets import confirm
 
 SP = QStyle.StandardPixmap
 
@@ -39,11 +41,13 @@ class MainWindow(QMainWindow):
     def __init__(self, state: AppState) -> None:
         super().__init__()
         self.state = state
+        theme.ensure(state.config.settings.theme)
         self._quitting = False
         self.setWindowTitle(APP_NAME)
         self.resize(1100, 720)
         self.setWindowIcon(app_icon())
 
+        self.overview_page = OverviewPage(state)
         self.jobs_page = JobsPage(state)
         self.repositories_page = RepositoriesPage(state)
         self.snapshots_page = SnapshotsPage(state)
@@ -51,23 +55,34 @@ class MainWindow(QMainWindow):
         self.settings_page = SettingsPage(state)
         self.guides_page = GuidesPage()
         pages = [
-            ("Jobs", icon("document-save", SP.SP_DialogSaveButton), self.jobs_page),
-            ("Repositories", icon("drive-harddisk", SP.SP_DriveHDIcon), self.repositories_page),
-            ("Snapshots & Restore", icon("document-open-recent", SP.SP_DirOpenIcon),
-             self.snapshots_page),
-            ("History", icon("view-history", SP.SP_FileDialogDetailedView), self.history_page),
-            ("Guides", icon("help-contents", SP.SP_DialogHelpButton), self.guides_page),
-            ("Settings", icon("configure", SP.SP_FileDialogInfoView), self.settings_page),
+            ("Overview", "layout-dashboard", self.overview_page),
+            ("Jobs", "hard-drive-upload", self.jobs_page),
+            ("Repositories", "database", self.repositories_page),
+            ("Snapshots & Restore", "rotate-ccw-clock", self.snapshots_page),
+            ("History", "list-clock", self.history_page),
+            ("Guides", "book-open", self.guides_page),
+            ("Settings", "settings", self.settings_page),
         ]
 
-        self.sidebar = QListWidget()
-        self.sidebar.setIconSize(QSize(22, 22))
-        self.sidebar.setFixedWidth(200)
+        self.sidebar = Sidebar()
         self.stack = QStackedWidget()
-        for label, page_icon, page in pages:
-            QListWidgetItem(page_icon, label, self.sidebar)
+        for label, icon_name, page in pages:
+            self.sidebar.add_page(
+                label, theme.icon(icon_name, "sidebar_text", checked="sidebar_active_text")
+            )
             self.stack.addWidget(page)
         self.sidebar.currentRowChanged.connect(self.stack.setCurrentIndex)
+        self.page_keys = {
+            "overview": self.overview_page, "jobs": self.jobs_page,
+            "repositories": self.repositories_page, "snapshots": self.snapshots_page,
+            "history": self.history_page, "guides": self.guides_page,
+            "settings": self.settings_page,
+        }
+        self.overview_page.navigate.connect(self.show_page)
+        self.overview_page.open_run.connect(self.show_run)
+        self.overview_page.maintenance_requested.connect(self.run_maintenance)
+        self.sidebar.set_collapsed(state.config.settings.sidebar_collapsed)
+        self.sidebar.collapsed_changed.connect(self._sidebar_collapsed)
         if state.config.repositories:
             self.sidebar.setCurrentRow(0)
         else:  # first start: show how it works
@@ -75,17 +90,34 @@ class MainWindow(QMainWindow):
 
         self.restic_banner = ResticBanner()
         self.restic_banner.fix_requested.connect(self.show_restic_setup)
-        right = QVBoxLayout()
+        self.status_line = StatusLine(state)
+        top_bar = QFrame()
+        top_bar.setObjectName("TopBar")
+        top_layout = QHBoxLayout(top_bar)
+        top_layout.setContentsMargins(0, 0, 0, 12)
+        top_layout.addStretch()
+        top_layout.addWidget(self.status_line)
+
+        content = QWidget()
+        content.setObjectName("Content")
+        right = QVBoxLayout(content)
+        right.setContentsMargins(32, 16, 32, 24)
+        right.setSpacing(18)
+        right.addWidget(top_bar)
         right.addWidget(self.restic_banner)
         right.addWidget(self.stack, 1)
         central = QWidget()
         layout = QHBoxLayout(central)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(0)
         layout.addWidget(self.sidebar)
-        layout.addLayout(right, 1)
+        layout.addWidget(content, 1)
         self.setCentralWidget(central)
         self.restic_status = state.restic_status()
-        self.restic_banner.show_status(self.restic_status)
+        self._show_restic_status()
         state.restic_changed.connect(self._restic_changed)
+        # Colours set on table items are resolved at refresh time.
+        theme.manager().changed.connect(self._theme_changed)
 
         self.tray = self._create_tray()
         self.spinner = TraySpinner(self.tray, app_icon(), self) if self.tray else None
@@ -94,11 +126,32 @@ class MainWindow(QMainWindow):
         state.job_finished.connect(self._notify)
         state.config_changed.connect(self._rebuild_tray_menu)
 
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        if not getattr(self, "_focused_nav", False):  # start keyboard focus on the menu
+            self._focused_nav = True
+            row = self.sidebar.currentRow()
+            if row >= 0:
+                self.sidebar.buttons[row].setFocus()
+
     # -- restic availability ----------------------------------------------
 
     def _restic_changed(self) -> None:
         self.restic_status = self.state.restic_status()
+        self._show_restic_status()
+
+    def _show_restic_status(self) -> None:
         self.restic_banner.show_status(self.restic_status)
+        self.sidebar.show_restic(self.restic_status)
+        self.status_line.set_restic_ok(self.restic_status.ok)
+
+    def _theme_changed(self, _tokens) -> None:
+        self.jobs_page.refresh()
+        self.history_page.refresh()
+
+    def _sidebar_collapsed(self, collapsed: bool) -> None:
+        self.state.config.settings.sidebar_collapsed = collapsed
+        self.state.store.save(self.state.config)  # a view preference: no config_changed
 
     def check_restic_on_startup(self) -> None:
         """Alert right away if restic is missing or too old."""
@@ -115,7 +168,20 @@ class MainWindow(QMainWindow):
         self.guides_page.browser.open(slug)
 
     def _open_settings(self) -> None:
-        self.sidebar.setCurrentRow(self.stack.indexOf(self.settings_page))
+        self.show_page("settings")
+
+    def show_page(self, key: str) -> None:
+        self.sidebar.setCurrentRow(self.stack.indexOf(self.page_keys[key]))
+
+    def show_run(self, record: RunRecord) -> None:
+        self.show_page("history")
+        self.history_page.select_run(record)
+
+    def run_maintenance(self, repository_id: str, read_data_subset: str) -> None:
+        """Run a repository check from the Overview; its output shows on the Repositories page."""
+        self.show_page("repositories")
+        if self.repositories_page.select_repository(repository_id):
+            self.repositories_page.check(read_data_subset)
 
     # -- tray -------------------------------------------------------------
 

@@ -7,7 +7,6 @@ import time
 from dataclasses import dataclass
 
 from PySide6.QtCore import QAbstractTableModel, QModelIndex, QSortFilterProxyModel, Qt
-from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QComboBox,
@@ -26,13 +25,14 @@ from PySide6.QtWidgets import (
 from yabackup.format import format_bytes
 from yabackup.models import BackupJob
 from yabackup.restic.parser import Excluded, Progress, Verbose, last_summary
+from yabackup.ui import theme
 from yabackup.ui.guides import help_button
 from yabackup.ui.state import AppState
 from yabackup.ui.tasks import Task
 
 NEW, CHANGED, UNCHANGED, EXCLUDED = "New", "Changed", "Unchanged", "Excluded"
 ACTIONS = {"new": NEW, "modified": CHANGED, "unchanged": UNCHANGED}
-COLORS = {NEW: "#27ae60", CHANGED: "#2980b9", UNCHANGED: "#7f8c8d", EXCLUDED: "#c0392b"}
+COLOR_TOKENS = {NEW: "success", CHANGED: "accent_text", UNCHANGED: "muted", EXCLUDED: "danger"}
 FILTERS = {
     "New and changed": {NEW, CHANGED},
     "All included": {NEW, CHANGED, UNCHANGED},
@@ -92,7 +92,7 @@ class DryRunModel(QAbstractTableModel):
         if role == Qt.ItemDataRole.UserRole:  # sort key
             return (row.status, row.path, row.size)[column]
         if role == Qt.ItemDataRole.ForegroundRole and column == 0:
-            return QColor(COLORS[row.status])
+            return theme.color(COLOR_TOKENS[row.status])
         if role == Qt.ItemDataRole.ToolTipRole and column == 1:
             return row.path
         return None
@@ -267,7 +267,7 @@ class DryRunDialog(QDialog):
     def _failed(self, message: str) -> None:
         self.progress.setRange(0, 1)
         self.progress.setValue(0)
-        self.status.setStyleSheet("color: #c0392b;")
+        theme.set_role(self.status, "danger")
         self.status.setText(f"Dry run failed: {message.splitlines()[0]}")
         self.status.setToolTip(message)
 

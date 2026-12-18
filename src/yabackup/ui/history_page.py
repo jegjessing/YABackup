@@ -7,23 +7,20 @@ import json
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QAbstractItemView,
-    QHBoxLayout,
     QHeaderView,
     QPlainTextEdit,
-    QPushButton,
     QSplitter,
     QTableWidget,
     QTableWidgetItem,
-    QVBoxLayout,
     QWidget,
 )
 
 from yabackup.format import format_bytes, format_duration, format_time
 from yabackup.history import RunRecord
-from yabackup.ui.guides import help_button
-from yabackup.ui.jobs_page import STATUS_COLORS
+from yabackup.ui.guides import page_header
+from yabackup.ui.jobs_page import status_color
 from yabackup.ui.state import AppState
-from yabackup.ui.widgets import heading
+from yabackup.ui.widgets import Card, button, page_layout, style_table
 
 COLUMNS = ["Started", "Job", "Trigger", "Duration", "Status", "Files", "Added", "Snapshot"]
 
@@ -39,27 +36,30 @@ class HistoryPage(QWidget):
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
-        self.table.verticalHeader().hide()
+        style_table(self.table)
         self.table.itemSelectionChanged.connect(self._show_details)
         self.details = QPlainTextEdit()
         self.details.setReadOnly(True)
 
-        refresh = QPushButton("Refresh")
+        self.details.setPlaceholderText("Select a run to see its details.")
+        refresh = button("Refresh", "refresh-cw")
         refresh.clicked.connect(self.refresh)
-        top = QHBoxLayout()
-        top.addWidget(heading("History"))
-        top.addStretch()
-        top.addWidget(refresh)
-        top.addWidget(help_button("testing-backups", tooltip="Open the guide for this page"))
+        self.header = page_header(
+            "History", "testing-backups",
+            subtitle="Every backup run, scheduled or manual, and how it went.",
+        )
+        self.header.add_action(refresh)
 
         splitter = QSplitter(Qt.Orientation.Vertical)
         splitter.addWidget(self.table)
         splitter.addWidget(self.details)
         splitter.setSizes([400, 160])
 
-        layout = QVBoxLayout(self)
-        layout.addLayout(top)
-        layout.addWidget(splitter)
+        card = Card()
+        card.addWidget(splitter, 1)
+        layout = page_layout(self)
+        layout.addWidget(self.header)
+        layout.addWidget(card, 1)
 
         state.history_changed.connect(self.refresh)
         self.refresh()
@@ -78,7 +78,7 @@ class HistoryPage(QWidget):
                 record.job_name,
                 record.trigger,
                 format_duration(record.duration_seconds),
-                record.status.value,
+                record.status.value.capitalize(),
                 f"{summary.get('total_files_processed', 0):,}" if summary else "",
                 format_bytes(summary.get("data_added_packed", summary.get("data_added")))
                 if summary else "",
@@ -87,10 +87,20 @@ class HistoryPage(QWidget):
             for column, value in enumerate(values):
                 item = QTableWidgetItem(value)
                 if column == 4:
-                    item.setForeground(STATUS_COLORS[record.status])
+                    item.setForeground(status_color(record.status))
                 self.table.setItem(row, column, item)
         self.table.resizeColumnsToContents()
         self.table.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
+
+    def select_run(self, record: RunRecord) -> bool:
+        """Select a run (matched by job and start time) and show its details."""
+        self.refresh()
+        for row, candidate in enumerate(self.records):
+            if (candidate.job_id, candidate.started) == (record.job_id, record.started):
+                self.table.selectRow(row)
+                self.table.scrollToItem(self.table.item(row, 0))
+                return True
+        return False
 
     def _show_details(self) -> None:
         rows = self.table.selectionModel().selectedRows()
