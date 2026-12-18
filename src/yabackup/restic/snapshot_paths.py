@@ -32,14 +32,21 @@ def to_snapshot(path: str) -> str:
 
 
 def to_native(path: str) -> str:
-    """Path inside the snapshot -> native path."""
+    """Path inside the snapshot -> native path.
+
+    A trailing slash (restic's mark for a directory in backup's per-file
+    reports) is kept as a trailing backslash.
+    """
     if not system.IS_WINDOWS:
         return path
     match = _SNAPSHOT_DRIVE.match(path)
     if not match:
         return path
     rest = path[match.end():].strip("/").replace("/", "\\")
-    return f"{match[1]}:\\{rest}"
+    native = f"{match[1]}:\\{rest}"
+    if rest and path.endswith("/"):
+        native += "\\"
+    return native
 
 
 def drive_of(snapshot_path: str) -> str:

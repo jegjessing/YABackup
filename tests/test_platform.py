@@ -346,6 +346,7 @@ def test_snapshot_paths_windows(as_platform):
     assert to_snapshot("/") == "/"
     assert to_native("/C/Users/me/a.txt") == r"C:\Users\me\a.txt"
     assert to_native("/C") == "C:\\"
+    assert to_native("/C/Users/me/docs/") == "C:\\Users\\me\\docs\\"  # folder
     assert to_native("/") == "/"
     assert drive_of("/C/Users") == "C" and drive_of("/") == ""
 
