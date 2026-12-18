@@ -9,6 +9,7 @@ from yabackup.models import RetentionPolicy
 from yabackup.restic.client import CancelToken, ResticClient, RestoreRequest
 from yabackup.restic.parser import Excluded, Summary, Verbose
 from yabackup.restic.process import ResticCommandError
+from yabackup.restic.snapshot_paths import to_snapshot
 from yabackup.secrets import PASSWORD_FIELD
 
 
@@ -39,9 +40,10 @@ def test_backup_browse_restore(client, backup_job, source_tree, tmp_path):
     client.restore(
         RestoreRequest(snapshots[0].id, str(target), [str(source_tree / "docs")])
     )
-    restored = target / str(source_tree).lstrip("/") / "docs" / "report.txt"
-    assert restored.read_text() == "quarterly numbers\n"
-    assert not (target / str(source_tree).lstrip("/") / "photo.jpg").exists()
+    # Inside the target the snapshot path is recreated (/C/Users/... on Windows).
+    inside = target / to_snapshot(str(source_tree)).lstrip("/")
+    assert (inside / "docs" / "report.txt").read_text() == "quarterly numbers\n"
+    assert not (inside / "photo.jpg").exists()
 
 
 def test_retention_keeps_last_n(client, backup_job, source_tree, tmp_path):

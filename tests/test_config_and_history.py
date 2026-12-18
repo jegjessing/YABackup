@@ -1,3 +1,5 @@
+import sys
+
 import pytest
 
 from yabackup.config import Config, ConfigStore
@@ -18,7 +20,10 @@ def test_config_round_trip(tmp_path):
     loaded = store.load()
     assert loaded.repository(repo.id) == repo
     assert loaded.job(job.id) == job
-    assert (store.path.stat().st_mode & 0o777) == 0o600
+    if sys.platform != "win32":
+        # Windows has no POSIX modes; there the config is private through the
+        # user profile's ACL (%APPDATA% is readable by the user and admins only).
+        assert (store.path.stat().st_mode & 0o777) == 0o600
 
 
 def test_config_ignores_unknown_keys(tmp_path):

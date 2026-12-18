@@ -85,7 +85,7 @@ def next_run(schedule: Schedule, after: datetime) -> datetime | None:
     """First run strictly after `after` (naive local time); None for custom."""
     if schedule.frequency == Frequency.CUSTOM or validate(schedule):
         return None
-    for offset in range(0, 62):
+    for offset in range(62):
         for moment in _times_on(schedule, after.date() + timedelta(days=offset)):
             if moment > after:
                 return moment
@@ -96,7 +96,7 @@ def previous_run(schedule: Schedule, at: datetime) -> datetime | None:
     """Last run at or before `at` (naive local time); None for custom."""
     if schedule.frequency == Frequency.CUSTOM or validate(schedule):
         return None
-    for offset in range(0, 62):
+    for offset in range(62):
         for moment in reversed(_times_on(schedule, at.date() - timedelta(days=offset))):
             if moment <= at:
                 return moment

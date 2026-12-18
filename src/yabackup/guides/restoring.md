@@ -26,8 +26,12 @@ Click **Restore…** and choose:
 - **Into another folder** (safest): the files are restored with their full
   path inside that folder, for example
   `~/restore-1a2b3c4d/home/me/Documents/report.odt`. Copy what you need from
-  there.
-- **Original location**: files go back where they came from.
+  there. On Windows the drive letter becomes the first folder, for example
+  `restore-1a2b3c4d\C\Users\me\Documents\report.odt`.
+- **Original location**: files go back where they came from (on Windows to
+  the drive they were backed up from).
+
+On Windows the snapshot browser shows each drive as a top folder (`C`, `D`).
 
 *Existing files* decides what happens when a file already exists:
 
