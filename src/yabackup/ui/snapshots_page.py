@@ -114,7 +114,7 @@ class SnapshotsPage(QWidget):
         splitter = QSplitter()
         splitter.addWidget(self.table)
         splitter.addWidget(right)
-        splitter.setSizes([480, 560])  # favour the file tree a little
+        splitter.setSizes([500, 540])  # favour the file tree a little
         splitter.setStretchFactor(0, 6)
         splitter.setStretchFactor(1, 7)
 
