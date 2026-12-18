@@ -129,7 +129,7 @@ in System Settings > Privacy & Security; `INSTALL.txt` explains this.
 `.github/workflows/build.yml` builds Linux x86_64, macOS arm64, macOS x86_64
 and Windows x86_64, smoke tests each zip (bundled restic, `list-jobs`, the GUI
 starting offscreen, and on Linux and Windows the install and uninstall
-scripts) and uploads the zips as artifacts. Start it by hand (Actions > Build
+scripts) and uploads the zips as artifacts. It runs on pull requests that change `packaging/`. Start it by hand (Actions > Build
 installers > Run workflow, or `gh workflow run build.yml --ref <branch>`), or
 push a `v*` tag: then the zips are also attached to a draft GitHub release.
 

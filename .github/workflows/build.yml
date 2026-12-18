@@ -4,6 +4,12 @@ on:
   workflow_dispatch:
   push:
     tags: ["v*"]
+  # Also on pull requests that change the packaging, so it is proven before merge.
+  pull_request:
+    paths:
+      - "packaging/**"
+      - ".github/workflows/build.yml"
+      - "pyproject.toml"
 
 permissions:
   contents: read
