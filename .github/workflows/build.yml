@@ -30,9 +30,9 @@ jobs:
     env:
       PYTHONUTF8: "1"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.13"
           cache: pip
@@ -74,7 +74,7 @@ jobs:
               app="smoke/$name/YABackup/YABackup"
               restic="smoke/$name/YABackup/_internal/restic/restic" ;;
             Windows)
-              unzip -q "$zip" -d smoke
+              python -c "import sys, zipfile; zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])" "$zip" smoke
               app="smoke/$name/YABackup/YABackup.exe"
               restic="smoke/$name/YABackup/_internal/restic/restic.exe" ;;
           esac
@@ -135,7 +135,7 @@ jobs:
           if (Get-ScheduledTask -TaskPath '\YABackup\' -ErrorAction SilentlyContinue) { throw "task still there" }
           Write-Host "install/uninstall OK"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: YABackup-${{ matrix.name }}
           path: |
@@ -151,7 +151,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           path: dist
           merge-multiple: true
