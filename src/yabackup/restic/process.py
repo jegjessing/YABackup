@@ -14,6 +14,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from yabackup import system
 from yabackup.restic.commands import Invocation, scrubbed_environment
 from yabackup.restic.parser import (
     Event,
@@ -43,13 +44,41 @@ class ResticNotFound(RuntimeError):
     pass
 
 
-def find_restic(configured: str = "") -> str:
-    """Locate the restic binary: configured path, then PATH."""
+def restic_executable_name() -> str:
+    return "restic.exe" if system.IS_WINDOWS else "restic"
+
+
+def default_install_dir() -> Path:
+    """Where 'Download and install' puts restic (no admin rights needed)."""
+    if system.IS_WINDOWS:
+        local = os.environ.get("LOCALAPPDATA") or str(Path.home() / "AppData" / "Local")
+        return Path(local) / "Programs" / "restic"
+    return Path.home() / ".local" / "bin"
+
+
+def _usable(candidate: str) -> bool:
+    if not candidate or not Path(candidate).is_file():
+        return False
+    # Windows has no execute bit; os.access(X_OK) only checks existence there.
+    return system.IS_WINDOWS or os.access(candidate, os.X_OK)
+
+
+def restic_candidates(configured: str = "") -> list[str]:
+    """Where restic is looked for, in order."""
     candidates = [configured] if configured else []
+    bundled = system.bundled_restic()
+    if bundled:
+        candidates.append(str(bundled))
+    # shutil.which applies PATHEXT on Windows, so "restic" finds restic.exe.
     candidates.append(shutil.which("restic") or "")
-    candidates.append(str(Path.home() / ".local" / "bin" / "restic"))
-    for candidate in candidates:
-        if candidate and Path(candidate).is_file() and os.access(candidate, os.X_OK):
+    candidates.append(str(default_install_dir() / restic_executable_name()))
+    return [c for c in candidates if c]
+
+
+def find_restic(configured: str = "") -> str:
+    """Locate restic: configured path, bundled copy, PATH, install location."""
+    for candidate in restic_candidates(configured):
+        if _usable(candidate):
             return candidate
     raise ResticNotFound(
         "restic was not found. Use 'Download and install' in YABackup, "
@@ -59,7 +88,8 @@ def find_restic(configured: str = "") -> str:
 
 def restic_version(binary: str) -> str:
     result = subprocess.run(
-        [binary, "version"], capture_output=True, text=True, timeout=15, check=False
+        [binary, "version"], capture_output=True, text=True, timeout=15, check=False,
+        **system.no_window_kwargs(),
     )
     return result.stdout.strip() or result.stderr.strip()
 
@@ -132,8 +162,7 @@ class ResticProcess:
         self._cancelled.set()
         process = self._process
         if process and process.poll() is None:
-            # SIGINT lets restic remove its lock and stop cleanly.
-            process.send_signal(signal.SIGINT)
+            _interrupt(process)
             threading.Timer(15, self._kill_if_running).start()
 
     def _kill_if_running(self) -> None:
@@ -158,6 +187,7 @@ class ResticProcess:
             encoding="utf-8",
             errors="replace",
             bufsize=1,
+            **_popen_flags(),
         )
         if self._cancelled.is_set():  # cancel arrived while starting
             self.cancel()
@@ -208,6 +238,30 @@ class ResticProcess:
             event = parse_event(line)
             if on_event and isinstance(event, ItemError):
                 on_event(event)
+
+
+def _popen_flags() -> dict:
+    """Windows: no console window, and a process group so CTRL_BREAK can reach it."""
+    if system.IS_WINDOWS:
+        return {"creationflags": system.CREATE_NEW_PROCESS_GROUP | system.CREATE_NO_WINDOW}
+    return {}
+
+
+def _interrupt(process: subprocess.Popen) -> None:
+    """Ask restic to stop cleanly, so it removes its repository lock.
+
+    POSIX: SIGINT. Windows has no SIGINT for other processes; CTRL_BREAK_EVENT
+    can be sent to a process started with CREATE_NEW_PROCESS_GROUP (see the
+    `subprocess` and `os.kill` docs). It may fail when YABackup itself has no
+    console; the caller then kills restic after a timeout.
+    """
+    try:
+        if system.IS_WINDOWS:
+            process.send_signal(getattr(signal, "CTRL_BREAK_EVENT", 1))
+        else:
+            process.send_signal(signal.SIGINT)
+    except (OSError, ValueError) as exc:
+        log.warning("could not interrupt restic (%s); it will be stopped", exc)
 
 
 def _collect_error(event: Event, errors: list[str]) -> None:

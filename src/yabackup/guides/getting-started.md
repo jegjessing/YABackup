@@ -56,7 +56,13 @@ because everything is new. Later backups only send what changed.
 ## 6. Make it automatic
 
 Edit the job, open the **Schedule** tab, tick **Run this job automatically**
-and choose for example *Daily at 12:30*. See [Scheduling](guide:scheduling).
+and choose for example *Daily* at 12:30. YABackup hands the schedule to your
+system's scheduler (systemd on Linux, launchd on macOS, Task Scheduler on
+Windows), so it runs even when YABackup is closed. See
+[Scheduling](guide:scheduling).
+
+> **On a Mac**, backing up protected folders such as Documents or Desktop
+> needs *Full Disk Access* (see [Troubleshooting](guide:troubleshooting)).
 
 ## 7. Check that you can get files back
 

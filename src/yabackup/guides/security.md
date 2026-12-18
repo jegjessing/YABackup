@@ -9,7 +9,10 @@
 - **Data in transit**: encrypted by restic before it is sent, whatever the
   connection.
 - **Passwords on your computer**: kept in the system keyring, never in
-  YABackup's settings file.
+  YABackup's settings file. That is the Secret Service (GNOME Keyring,
+  KeePassXC) or KWallet on Linux, the login Keychain on macOS, and Credential
+  Manager on Windows. Each is tied to your user account and unlocked when you
+  log in.
 
 ## The weak spot: your own computer
 

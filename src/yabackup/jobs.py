@@ -1,7 +1,7 @@
 """Run a complete backup job: backup, retention, optional check, history.
 
 Shared by the GUI (in a worker thread) and the headless `run-job` command
-used by systemd timers.
+used by scheduled runs.
 """
 
 from __future__ import annotations

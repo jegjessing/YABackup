@@ -15,11 +15,12 @@ from yabackup.secrets import PASSWORD_FIELD, MemorySecretStore
 
 @pytest.fixture(autouse=True)
 def isolated_dirs(tmp_path, monkeypatch):
-    """Never touch the real user config, history or systemd units."""
+    """Never touch the real user config, history, systemd units or LaunchAgents."""
     monkeypatch.setenv("YABACKUP_CONFIG_DIR", str(tmp_path / "config"))
     monkeypatch.setenv("YABACKUP_DATA_DIR", str(tmp_path / "data"))
     monkeypatch.setenv("YABACKUP_SYSTEMD_DIR", str(tmp_path / "systemd"))
     monkeypatch.setenv("YABACKUP_AUTOSTART_DIR", str(tmp_path / "autostart"))
+    monkeypatch.setenv("YABACKUP_LAUNCHAGENTS_DIR", str(tmp_path / "LaunchAgents"))
     for name in ("RESTIC_REPOSITORY", "RESTIC_PASSWORD"):
         monkeypatch.delenv(name, raising=False)
 
@@ -65,3 +66,16 @@ def backup_job(local_repository, source_tree) -> BackupJob:
         excludes=["*.tmp"],
         tags=["laptop"],
     )
+
+
+@pytest.fixture
+def as_platform(monkeypatch):
+    """Make YABackup's platform checks see another OS: as_platform("windows")."""
+    from yabackup import system
+
+    def switch(name: str) -> None:
+        monkeypatch.setattr(system, "IS_LINUX", name == "linux")
+        monkeypatch.setattr(system, "IS_MACOS", name == "macos")
+        monkeypatch.setattr(system, "IS_WINDOWS", name == "windows")
+
+    return switch
