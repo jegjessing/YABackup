@@ -205,7 +205,7 @@ def protected_card(health: list[JobHealth]) -> StatCard:
     size = sum(s.get("total_bytes_processed", 0) or 0 for s in summaries)
     files = sum(s.get("total_files_processed", 0) or 0 for s in summaries)
     jobs = len(summaries)
-    detail = f"{files:,} files in {jobs} job{'' if jobs == 1 else 's'}"
+    detail = f"{files:,} file{'' if files == 1 else 's'} in {jobs} job{'' if jobs == 1 else 's'}"
     return StatCard("data", "Protected data", "shield-check", "violet", format_bytes(size),
                     detail, "Size of the files in each job's newest snapshot, added up")
 
