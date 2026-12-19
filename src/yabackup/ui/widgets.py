@@ -14,7 +14,6 @@ from PySide6.QtWidgets import (
     QLabel,
     QLayout,
     QLineEdit,
-    QListWidget,
     QMessageBox,
     QPushButton,
     QStyle,
@@ -224,50 +223,3 @@ class PathEdit(QWidget):
         self.edit.setPlaceholderText(text)
 
 
-class PathListEditor(QWidget):
-    """Editable list of filesystem paths (backup sources)."""
-
-    def __init__(self, parent: QWidget | None = None) -> None:
-        super().__init__(parent)
-        self.list = QListWidget()
-        self.list.setSelectionMode(QListWidget.SelectionMode.ExtendedSelection)
-        self.list.setAcceptDrops(True)
-        add_folder = QPushButton("Add folder…")
-        add_file = QPushButton("Add file…")
-        remove = QPushButton("Remove")
-        add_folder.clicked.connect(self._add_folder)
-        add_file.clicked.connect(self._add_files)
-        remove.clicked.connect(self._remove)
-        buttons = QVBoxLayout()
-        for button in (add_folder, add_file, remove):
-            buttons.addWidget(button)
-        buttons.addStretch()
-        layout = QHBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.addWidget(self.list, 1)
-        layout.addLayout(buttons)
-
-    def paths(self) -> list[str]:
-        return [self.list.item(i).text() for i in range(self.list.count())]
-
-    def set_paths(self, paths: list[str]) -> None:
-        self.list.clear()
-        for path in paths:
-            self.add_path(path)
-
-    def add_path(self, path: str) -> None:
-        if path and path not in self.paths():
-            self.list.addItem(path)
-
-    def _add_folder(self) -> None:
-        path = QFileDialog.getExistingDirectory(self, "Add folder to back up")
-        self.add_path(path)
-
-    def _add_files(self) -> None:
-        paths, _ = QFileDialog.getOpenFileNames(self, "Add files to back up")
-        for path in paths:
-            self.add_path(path)
-
-    def _remove(self) -> None:
-        for item in self.list.selectedItems():
-            self.list.takeItem(self.list.row(item))

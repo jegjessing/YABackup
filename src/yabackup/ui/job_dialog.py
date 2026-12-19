@@ -26,6 +26,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from yabackup import selection
 from yabackup.models import (
     HOUR_INTERVALS,
     MAX_DAY_OF_MONTH,
@@ -41,7 +42,8 @@ from yabackup.ui.dry_run_dialog import DryRunDialog
 from yabackup.ui.guides import help_button
 from yabackup.ui.retention_preview import RetentionPreviewDialog
 from yabackup.ui.state import AppState
-from yabackup.ui.widgets import PathListEditor, hint
+from yabackup.ui.source_tree import SourceTree, list_children
+from yabackup.ui.widgets import hint
 
 DEFAULT_EXCLUDES = [
     "**/.cache",
@@ -86,6 +88,10 @@ class JobDialog(QDialog):
         tabs.addTab(self._exclusions_tab(), "Exclusions")
         tabs.addTab(self._retention_tab(), "Retention")
         tabs.addTab(self._schedule_tab(), "Schedule")
+        # The tree's ticks and the exclude patterns show the same thing.
+        self.sources.toggled.connect(self._source_toggled)
+        self.excludes.textChanged.connect(self._sync_tree)
+        self._sync_tree()
 
         self.error = QLabel()
         theme.set_role(self.error, "danger")
@@ -122,7 +128,7 @@ class JobDialog(QDialog):
         for repo in self.state.config.repositories:
             self.repository.addItem(repo.name, repo.id)
         self.repository.setCurrentIndex(max(0, self.repository.findData(self.job.repository_id)))
-        self.sources = PathListEditor()
+        self.sources = SourceTree()
         self.sources.set_paths(self.job.sources)
         self.tags = QLineEdit(", ".join(self.job.tags))
         self.tags.setPlaceholderText("optional, comma separated")
@@ -131,6 +137,10 @@ class JobDialog(QDialog):
         form.addRow("Name", self.name)
         form.addRow("Repository", self.repository)
         form.addRow("Back up", self.sources)
+        form.addRow("", hint(
+            "Expand a folder and untick anything inside it you don't want backed up. "
+            "Unticked items are listed on the Exclusions tab."
+        ))
         form.addRow("Tags", self.tags)
         form.addRow("", self.check_after)
         return page
@@ -149,7 +159,8 @@ class JobDialog(QDialog):
         self.exclude_larger.setPlaceholderText("e.g. 2G (empty = no limit)")
         form.addRow(hint(
             "One pattern per line. '*' matches within a folder, '**' across folders. "
-            "Example: **/node_modules or /home/me/Downloads"
+            "Example: **/node_modules or /home/me/Downloads. Items you untick on the "
+            "What tab are added here as full paths; delete a line to tick it again."
         ))
         form.addRow("Exclude patterns", self.excludes)
         form.addRow("Skip folders containing", self.exclude_if_present)
@@ -157,6 +168,17 @@ class JobDialog(QDialog):
         form.addRow("", self.exclude_caches)
         form.addRow("", self.one_file_system)
         return page
+
+    def _source_toggled(self, path: str, backed_up: bool) -> None:
+        lines = _lines(self.excludes.toPlainText())
+        if backed_up:
+            lines = selection.include(path, lines, list_children)
+        else:
+            lines = selection.skip(path, lines)
+        self.excludes.setPlainText("\n".join(lines))  # textChanged updates the tree
+
+    def _sync_tree(self) -> None:
+        self.sources.set_skipped(selection.skipped_paths(_lines(self.excludes.toPlainText())))
 
     def _retention_tab(self) -> QWidget:
         policy = self.job.retention

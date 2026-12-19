@@ -18,6 +18,15 @@ def test_backup_args_tags_excludes_and_sources():
     ]
 
 
+def test_unticked_path_is_passed_escaped(monkeypatch):
+    from yabackup import selection, system
+
+    monkeypatch.setattr(system, "IS_WINDOWS", False)
+    job = BackupJob("Docs", "r", sources=["/a"], excludes=[selection.escape("/a/x[1]")],
+                    exclude_caches=False)
+    assert commands.backup_args(job)[-4:] == ["--exclude", "/a/x\\[1\\]", "--", "/a"]
+
+
 def test_backup_without_sources_is_rejected():
     with pytest.raises(ValueError):
         commands.backup_args(BackupJob("x", "r"))
