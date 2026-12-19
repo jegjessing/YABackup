@@ -1,8 +1,19 @@
 # Excluding files: patterns that work
 <!-- level: Beginner; order: 20; keywords: exclude, exclusion, pattern, skip, ignore, cache, node_modules, glob, dry run -->
 
-Skipping junk makes backups faster and smaller. Set this in the job's
-**Exclusions** tab, one pattern per line.
+Skipping junk makes backups faster and smaller.
+
+## The easy way: untick it
+
+On the job's **What** tab, expand a folder you back up and untick any folder
+or file inside it you don't want. Tick it again to bring it back. Unticked
+items are listed by their full path on the **Exclusions** tab. Delete a line
+there and the item is ticked again; add a full path there and it is unticked.
+
+## Patterns
+
+For rules that apply everywhere, such as "every `.tmp` file", write patterns
+in the job's **Exclusions** tab, one per line.
 
 ## Test first with a dry run
 

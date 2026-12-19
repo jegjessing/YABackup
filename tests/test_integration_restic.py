@@ -123,3 +123,25 @@ def test_real_restic_accepts_retry_lock(client, backup_job, tmp_path):
     policy = RetentionPolicy(keep_last=1, keep_daily=0, keep_weekly=0, keep_monthly=0)
     assert client.apply_retention(policy, tag=backup_job.job_tag, retry_lock="5s").ok
     assert client.check(retry_lock="5s").ok
+
+
+def test_unticked_paths_with_odd_names_are_skipped(client, backup_job, source_tree):
+    from yabackup import selection
+
+    odd = source_tree / "x[1]"  # '[' is a glob character, also allowed on Windows
+    odd.mkdir()
+    (odd / "a.txt").write_text("a")
+    sibling = source_tree / "x1"  # what an unescaped [1] would match instead
+    sibling.mkdir()
+    (sibling / "b.txt").write_text("b")
+    backup_job.excludes += [selection.escape(str(odd)),
+                            selection.escape(str(source_tree / "photo.jpg"))]
+    events = []
+    assert client.backup(backup_job, on_event=events.append, dry_run=True).ok
+
+    excluded = {e.item for e in events if isinstance(e, Excluded)}
+    assert str(odd) in excluded
+    assert str(source_tree / "photo.jpg") in excluded
+    backed_up = {e.item for e in events if isinstance(e, Verbose)}
+    assert str(sibling / "b.txt") in backed_up
+    assert str(source_tree / "docs" / "report.txt") in backed_up

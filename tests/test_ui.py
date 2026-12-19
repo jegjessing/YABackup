@@ -322,3 +322,32 @@ def test_jobs_page_schedule_column(qtbot, state):
     window = MainWindow(state)
     qtbot.addWidget(window)
     assert window.jobs_page.table.item(0, 3).text() == "Mon, Thu at 03:00"
+
+
+def test_unticking_in_sources_and_exclude_patterns_stay_in_step(qtbot, state, source_tree):
+    from yabackup import selection
+
+    state.save_repository(Repository("Disk", settings={"path": "/mnt/a"}))
+    dialog = JobDialog(state)
+    qtbot.addWidget(dialog)
+    dialog.sources.add_path(str(source_tree))
+    docs = str(source_tree / "docs")
+    report = str(source_tree / "docs" / "report.txt")
+
+    # Unticking a folder adds its path to the patterns.
+    item = dialog.sources.item_for(docs)
+    item.setCheckState(0, Qt.CheckState.Unchecked)
+    lines = dialog.excludes.toPlainText().splitlines()
+    assert lines[-1] == selection.escape(docs)
+    assert dialog.sources.item_for(report).checkState(0) == Qt.CheckState.Unchecked
+
+    # Ticking it again removes the line.
+    dialog.sources.item_for(docs).setCheckState(0, Qt.CheckState.Checked)
+    assert selection.escape(docs) not in dialog.excludes.toPlainText().splitlines()
+
+    # Typing a full path into the patterns unticks that item.
+    dialog.excludes.setPlainText(dialog.excludes.toPlainText() + "\n" + selection.escape(report))
+    assert dialog.sources.item_for(report).checkState(0) == Qt.CheckState.Unchecked
+    assert dialog.sources.item_for(docs).checkState(0) == Qt.CheckState.PartiallyChecked
+    assert "some items left out" in dialog.sources.tree.topLevelItem(0).text(0)
+    assert dialog.sources.paths() == [str(source_tree)]
