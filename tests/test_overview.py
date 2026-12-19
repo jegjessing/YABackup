@@ -155,6 +155,12 @@ def test_protected_data_adds_newest_saved_snapshot_per_job():
     assert protected_card([]).value == "—"
 
 
+def test_protected_data_uses_singular_for_one_file():
+    a = daily_job("A")
+    health = all_job_health(Config(jobs=[a]), [run(a, 1, size=6, files=1)], NOW)
+    assert protected_card(health).detail == "1 file in 1 job"
+
+
 def test_repositories_card():
     repo = Repository("Disk", id="r1")
     card = repositories_card(Config(repositories=[repo], jobs=[daily_job()]))
