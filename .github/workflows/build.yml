@@ -95,6 +95,8 @@ jobs:
           name=$(basename dist/YABackup-*.zip .zip)
           rm -rf unz && mkdir unz && unzip -q "dist/$name.zip" -d unz
           export HOME="$PWD/fakehome"
+          # The runner points this at the real home; use the defaults under $HOME.
+          unset XDG_CONFIG_HOME XDG_DATA_HOME
           mkdir -p "$HOME"
           "unz/$name/install.sh"
           test -x "$HOME/.local/opt/yabackup/YABackup"
