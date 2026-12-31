@@ -163,7 +163,8 @@ def forget_args(
     if tag:
         args += ["--tag", tag]
     if dry_run:
-        args.append("--dry-run")
+        # A preview only reads, so a running backup or a stale lock must not block it.
+        args += ["--dry-run", "--no-lock"]
     elif policy.prune if prune is None else prune:
         args.append("--prune")
     args += _retry_lock(retry_lock)
