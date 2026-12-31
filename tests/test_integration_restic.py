@@ -1,14 +1,18 @@
 """End-to-end tests against a real restic binary and a local repository."""
 
+import os
+import subprocess
+import time
 
 import pytest
 
 from yabackup.history import HistoryStore, RunStatus
 from yabackup.jobs import JobContext, run_backup_job
 from yabackup.models import RetentionPolicy
+from yabackup.restic import commands
 from yabackup.restic.client import CancelToken, ResticClient, RestoreRequest
 from yabackup.restic.parser import Excluded, Summary, Verbose
-from yabackup.restic.process import ResticCommandError
+from yabackup.restic.process import EXIT_LOCKED, ResticCommandError
 from yabackup.restic.snapshot_paths import to_snapshot
 from yabackup.secrets import PASSWORD_FIELD
 
@@ -145,3 +149,25 @@ def test_unticked_paths_with_odd_names_are_skipped(client, backup_job, source_tr
     backed_up = {e.item for e in events if isinstance(e, Verbose)}
     assert str(sibling / "b.txt") in backed_up
     assert str(source_tree / "docs" / "report.txt") in backed_up
+
+
+def test_retention_preview_works_while_repository_is_locked(client, backup_job, tmp_path):
+    run_backup_job(backup_job, JobContext(client, HistoryStore(tmp_path / "h")))
+    policy = RetentionPolicy(keep_last=1, keep_daily=0, keep_weekly=0, keep_monthly=0)
+    env = {**os.environ, **commands.repository_environment(client.repository, client.secrets)}
+    # A backup waiting for more input on stdin holds its lock until we let it finish.
+    holder = subprocess.Popen([client.binary, "backup", "--stdin"], env=env,
+                              stdin=subprocess.PIPE, stdout=subprocess.DEVNULL)
+    try:
+        locks = tmp_path / "repo" / "locks"
+        deadline = time.monotonic() + 30
+        while not any(locks.iterdir()) and time.monotonic() < deadline:
+            time.sleep(0.05)
+        assert any(locks.iterdir())
+
+        assert client.forget_preview(policy, tag=backup_job.job_tag)
+        with pytest.raises(ResticCommandError) as failure:
+            client.apply_retention(policy, tag=backup_job.job_tag)
+        assert failure.value.result.exit_code == EXIT_LOCKED
+    finally:
+        holder.communicate(b"done", timeout=30)

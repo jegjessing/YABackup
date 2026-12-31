@@ -39,7 +39,8 @@ def test_forget_args_and_prune():
         "forget", "--keep-last", "3", "--keep-daily", "7", "--keep-within", "2y",
         "--tag", "t", "--prune",
     ]
-    assert commands.forget_args(policy, dry_run=True)[-1] == "--dry-run"
+    assert commands.forget_args(policy, dry_run=True)[-2:] == ["--dry-run", "--no-lock"]
+    assert "--no-lock" not in commands.forget_args(policy)
 
 
 def test_forget_refuses_empty_policy():
