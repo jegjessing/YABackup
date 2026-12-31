@@ -131,7 +131,7 @@ or backups:
 
 | OS | Install | Goes to |
 | --- | --- | --- |
-| Linux | `./install.sh` | `~/.local/opt/yabackup`, `~/.local/bin/yabackup`, menu entry and icons in `~/.local/share` |
+| Linux | `./install.sh [--autostart \| --no-autostart] [FOLDER]` | the folder you choose (default `~/.local/opt/yabackup`), `~/.local/bin/yabackup`, menu entry and icons in `~/.local/share`, optional login entry in `~/.config/autostart` |
 | macOS | double-click `install.command` | `~/Applications/YABackup.app` |
 | Windows | double-click `install.cmd` | `%LOCALAPPDATA%\Programs\YABackup`, Start Menu (and optional desktop) shortcut |
 

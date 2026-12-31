@@ -12,15 +12,25 @@ Install
 
        ./install.sh
 
-   This copies YABackup to ~/.local/opt/yabackup, adds the command
-   ~/.local/bin/yabackup and a "YABackup" entry in your application menu.
+   It asks where to install YABackup (press Enter for ~/.local/opt/yabackup)
+   and whether to start it at login, in the tray. It then copies YABackup
+   there, adds the command ~/.local/bin/yabackup and a "YABackup" entry in
+   your application menu (KDE, GNOME and others).
+
+   You can also give the answers up front:
+
+       ./install.sh --autostart ~/Apps/yabackup
+       ./install.sh --no-autostart
+
+   You can turn "start at login" on or off later in YABackup's Settings.
 
 Update: install the new version the same way; it replaces the old one.
 
 Uninstall
 ---------
-Run ./uninstall.sh (from this folder, or ~/.local/opt/yabackup/uninstall.sh).
-It removes the program, the menu entry and YABackup's scheduled timers.
+Run ./uninstall.sh (from this folder, or uninstall.sh in the install folder).
+It removes the program, the menu entry, the login entry and YABackup's
+scheduled timers.
 Your settings, backup history, keyring passwords and backups are kept.
 
 Licences: LICENSE.txt (YABackup, MIT) and LICENSE-restic.txt (restic, BSD-2-Clause).

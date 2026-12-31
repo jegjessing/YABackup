@@ -95,6 +95,8 @@ jobs:
           name=$(basename dist/YABackup-*.zip .zip)
           rm -rf unz && mkdir unz && unzip -q "dist/$name.zip" -d unz
           export HOME="$PWD/fakehome"
+          # The runner points this at the real home; use the defaults under $HOME.
+          unset XDG_CONFIG_HOME XDG_DATA_HOME
           mkdir -p "$HOME"
           "unz/$name/install.sh"
           test -x "$HOME/.local/opt/yabackup/YABackup"
@@ -106,6 +108,19 @@ jobs:
           test ! -e "$HOME/.local/opt/yabackup"
           test ! -e "$HOME/.local/bin/yabackup"
           test ! -e "$HOME/.local/share/applications/yabackup.desktop"
+          # a folder of your own, with start at login
+          "unz/$name/install.sh" --autostart "$HOME/My Apps/yabackup"
+          test -x "$HOME/My Apps/yabackup/YABackup"
+          test "$(readlink "$HOME/.local/bin/yabackup")" = "$HOME/My Apps/yabackup/YABackup"
+          grep -F "Exec=\"$HOME/My Apps/yabackup/YABackup\" \"--minimized\"" "$HOME/.config/autostart/yabackup.desktop"
+          grep -F "Exec=\"$HOME/My Apps/yabackup/YABackup\"" "$HOME/.local/share/applications/yabackup.desktop"
+          # never replaces a folder that is not YABackup
+          mkdir "$HOME/stuff" && touch "$HOME/stuff/keep"
+          ! "unz/$name/install.sh" "$HOME/stuff"
+          test -f "$HOME/stuff/keep"
+          "$HOME/My Apps/yabackup/uninstall.sh"
+          test ! -e "$HOME/My Apps/yabackup"
+          test ! -e "$HOME/.config/autostart/yabackup.desktop"
 
       - name: Install and uninstall (Windows)
         if: runner.os == 'Windows'
